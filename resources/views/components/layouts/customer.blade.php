@@ -10,6 +10,7 @@
     @php
         $customer = auth('customer')->user();
         $unreadCount = $customer ? $customer->unreadNotifications()->count() : 0;
+        $cartCount = $customer ? \App\Models\CartItem::query()->where('customer_id', $customer->id)->sum('quantity') : 0;
     @endphp
 
     <header class="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur dark:border-slate-800 dark:bg-slate-900/95">
@@ -32,6 +33,18 @@
                 </a>
 
                 @if ($customer)
+                    <a
+                        href="{{ route('customer.cart.index') }}"
+                        class="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3 font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                    >
+                        <span>Keranjang</span>
+                        @if ($cartCount > 0)
+                            <span class="rounded-full bg-slate-900 px-2 py-0.5 text-xs font-bold text-white dark:bg-white dark:text-slate-900">
+                                {{ $cartCount }}
+                            </span>
+                        @endif
+                    </a>
+
                     <a
                         href="{{ route('customer.notifications') }}"
                         class="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3 font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
