@@ -35,6 +35,7 @@ class Koperasi extends Model
         return [
             'gateway_merchant_id' => 'encrypted',
             'gateway_credentials' => 'encrypted:array',
+            'deleted_at' => 'datetime',
         ];
     }
 
