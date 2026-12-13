@@ -1,12 +1,8 @@
 <?php
 
-use Illuminate\Support\Facades\Schedule;
+use Illuminate\Foundation\Inspiring;
+use Illuminate\Support\Facades\Artisan;
 
-Schedule::command('payments:expire-pending')
-    ->everyMinute()
-    ->withoutOverlapping();
-
-Schedule::command('reports:snapshot-daily')
-    ->dailyAt('00:15')
-    ->timezone((string) config('app.display_timezone', 'Asia/Jakarta'))
-    ->withoutOverlapping();
+Artisan::command('inspire', function () {
+    $this->comment(Inspiring::quote());
+})->purpose('Display an inspiring quote');
