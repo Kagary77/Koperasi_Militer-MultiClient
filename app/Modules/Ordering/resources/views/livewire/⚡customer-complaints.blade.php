@@ -152,46 +152,48 @@ new class extends Component
 
 <div class="space-y-6">
     @if ($feedback)
-        <div class="rounded-xl bg-emerald-100 px-4 py-3 text-sm font-medium text-emerald-900 dark:bg-emerald-900/40 dark:text-emerald-200" role="status">
+        <div class="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3.5 text-sm font-medium text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200" role="status">
             {{ $feedback }}
         </div>
     @endif
 
     <div class="grid grid-cols-1 gap-6 lg:grid-cols-3">
         {{-- Form Pengaduan Baru --}}
-        <section class="rounded-2xl border border-slate-200 bg-white p-5 lg:col-span-1 dark:border-slate-800 dark:bg-slate-900">
-            <h1 class="text-lg font-extrabold">Buat Pengaduan</h1>
-            <p class="mt-1 text-xs text-slate-500">Sampaikan kendala produk, layanan, atau pembayaran QRIS kepada koperasi.</p>
+        <section class="h-fit rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6 lg:col-span-1 dark:border-slate-800 dark:bg-slate-900">
+            <h1 class="text-xl font-extrabold tracking-tight text-slate-900 dark:text-white">Buat Pengaduan</h1>
+            <p class="mt-1.5 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+                Sampaikan kendala produk, layanan, atau pembayaran QRIS kepada koperasi.
+            </p>
 
-            <form wire:submit="submitComplaint" class="mt-4 space-y-4">
-                <div class="flex flex-col gap-1">
+            <form wire:submit="submitComplaint" class="mt-5 space-y-4">
+                <div class="flex flex-col gap-1.5">
                     <label for="category" class="text-sm font-medium text-slate-700 dark:text-slate-200">Kategori</label>
                     <select
                         id="category"
                         wire:model="category"
-                        class="min-h-11 rounded-lg border border-slate-300 bg-white px-3 text-sm dark:border-slate-600 dark:bg-slate-800"
+                        class="min-h-11 rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-900 focus:border-slate-500 focus:outline-none dark:border-slate-600 dark:bg-slate-800 dark:text-white"
                     >
                         <option value="product_quality">Kualitas Produk</option>
                         <option value="service">Pelayanan</option>
                         <option value="payment">Pembayaran / QRIS</option>
                         <option value="other">Lainnya</option>
                     </select>
-                    @error('category') <span class="text-xs text-red-600">{{ $message }}</span> @enderror
+                    @error('category') <span class="text-xs font-medium text-red-600 dark:text-red-400">{{ $message }}</span> @enderror
                 </div>
 
-                <div class="flex flex-col gap-1">
+                <div class="flex flex-col gap-1.5">
                     <label for="orderId" class="text-sm font-medium text-slate-700 dark:text-slate-200">Terkait Pesanan (Opsional)</label>
                     <select
                         id="orderId"
                         wire:model="orderId"
-                        class="min-h-11 rounded-lg border border-slate-300 bg-white px-3 text-sm dark:border-slate-600 dark:bg-slate-800"
+                        class="min-h-11 rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-900 focus:border-slate-500 focus:outline-none dark:border-slate-600 dark:bg-slate-800 dark:text-white"
                     >
                         <option value="">-- Tidak terkait pesanan tertentu --</option>
                         @foreach ($this->customerOrders as $order)
                             <option value="{{ $order->id }}">{{ $order->order_number }} (Rp {{ number_format((int) $order->total_amount, 0, ',', '.') }})</option>
                         @endforeach
                     </select>
-                    @error('orderId') <span class="text-xs text-red-600">{{ $message }}</span> @enderror
+                    @error('orderId') <span class="text-xs font-medium text-red-600 dark:text-red-400">{{ $message }}</span> @enderror
                 </div>
 
                 <x-input
@@ -201,76 +203,78 @@ new class extends Component
                     placeholder="Contoh: Kemasan beras bocor"
                 />
 
-                <div class="flex flex-col gap-1">
+                <div class="flex flex-col gap-1.5">
                     <label for="description" class="text-sm font-medium text-slate-700 dark:text-slate-200">Deskripsi Detail</label>
                     <textarea
                         id="description"
                         wire:model="description"
                         rows="4"
-                        placeholder="Jelaskan kronologi atau detail pengaduan Anda…"
-                        class="rounded-lg border border-slate-300 bg-white p-3 text-sm dark:border-slate-600 dark:bg-slate-800"
+                        placeholder="Jelaskan kronologi atau detail pengaduan Anda..."
+                        class="rounded-xl border border-slate-300 bg-white p-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-500 focus:outline-none dark:border-slate-600 dark:bg-slate-800 dark:text-white dark:placeholder:text-slate-400"
                     ></textarea>
-                    @error('description') <span class="text-xs text-red-600">{{ $message }}</span> @enderror
+                    @error('description') <span class="text-xs font-medium text-red-600 dark:text-red-400">{{ $message }}</span> @enderror
                 </div>
 
-                <div class="flex flex-col gap-1">
+                <div class="flex flex-col gap-1.5">
                     <label for="attachment" class="text-sm font-medium text-slate-700 dark:text-slate-200">Lampiran Bukti (JPG/PNG/PDF, maks 2MB)</label>
                     <input
                         id="attachment"
                         type="file"
                         wire:model="attachment"
-                        class="text-xs text-slate-600 dark:text-slate-300"
+                        class="text-xs text-slate-600 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-100 file:px-3 file:py-2 file:text-xs file:font-semibold file:text-slate-800 hover:file:bg-slate-200 dark:text-slate-300 dark:file:bg-slate-800 dark:file:text-slate-200"
                     />
-                    @error('attachment') <span class="text-xs text-red-600">{{ $message }}</span> @enderror
+                    @error('attachment') <span class="text-xs font-medium text-red-600 dark:text-red-400">{{ $message }}</span> @enderror
                 </div>
 
                 <button
                     type="submit"
                     wire:loading.attr="disabled"
-                    class="flex min-h-11 w-full items-center justify-center rounded-lg bg-slate-900 px-4 text-sm font-semibold text-white hover:bg-slate-700 dark:bg-white dark:text-slate-900"
+                    wire:target="submitComplaint"
+                    class="flex min-h-11 w-full items-center justify-center rounded-xl bg-slate-900 px-4 text-sm font-semibold text-white transition hover:bg-slate-700 disabled:opacity-50 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-200"
                 >
-                    Kirim Pengaduan
+                    <span wire:loading.remove wire:target="submitComplaint">Kirim Pengaduan</span>
+                    <span wire:loading wire:target="submitComplaint">Mengirim...</span>
                 </button>
             </form>
         </section>
 
         {{-- Riwayat Pengaduan --}}
         <section class="space-y-4 lg:col-span-2">
-            <div class="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-                <h2 class="text-lg font-extrabold">Riwayat Pengaduan Saya</h2>
-                <p class="text-xs text-slate-500">Daftar laporan yang telah dikirim beserta status penanganannya.</p>
+            <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6 dark:border-slate-800 dark:bg-slate-900">
+                <h2 class="text-lg font-extrabold text-slate-900 dark:text-white">Riwayat Pengaduan Saya</h2>
+                <p class="mt-1 text-sm text-slate-600 dark:text-slate-300">Daftar laporan yang telah dikirim beserta status penanganannya.</p>
             </div>
 
             @forelse ($this->complaints as $complaint)
                 <article
                     wire:key="complaint-row-{{ $complaint->id }}"
-                    class="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900"
+                    class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6 dark:border-slate-800 dark:bg-slate-900"
                 >
-                    <div class="flex flex-wrap items-start justify-between gap-2">
+                    <div class="flex flex-wrap items-start justify-between gap-3">
                         <div>
-                            <p class="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                            <p class="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                                 {{ str_replace('_', ' ', $complaint->category) }}
                                 @if ($complaint->order)
-                                    • No. Order: {{ $complaint->order->order_number }}
+                                    &bull; No. Order: {{ $complaint->order->order_number }}
                                 @endif
                             </p>
-                            <h3 class="mt-0.5 text-base font-bold">{{ $complaint->subject }}</h3>
+                            <h3 class="mt-1 text-base font-bold text-slate-900 sm:text-lg dark:text-white">{{ $complaint->subject }}</h3>
                         </div>
 
                         <x-status-badge :status="$complaint->status">{{ strtoupper($complaint->status) }}</x-status-badge>
                     </div>
 
-                    <p class="mt-2 text-sm text-slate-700 dark:text-slate-300">{{ $complaint->description }}</p>
+                    <p class="mt-3 text-sm leading-relaxed text-slate-700 dark:text-slate-300">{{ $complaint->description }}</p>
 
                     @if ($complaint->admin_response)
-                        <div class="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs dark:border-slate-800 dark:bg-slate-950">
-                            <p class="font-bold text-slate-800 dark:text-slate-200">Tanggapan Pengurus Koperasi:</p>
-                            <p class="mt-1 text-slate-600 dark:text-slate-400">{{ $complaint->admin_response }}</p>
+                        <div class="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-sm dark:border-slate-800 dark:bg-slate-950">
+                            <p class="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">Tanggapan Pengurus Koperasi:</p>
+                            <p class="mt-1.5 leading-relaxed text-slate-600 dark:text-slate-300">{{ $complaint->admin_response }}</p>
                         </div>
                     @endif
                 </article>
             @empty
-                <div class="rounded-2xl border border-slate-200 bg-white p-8 text-center dark:border-slate-800 dark:bg-slate-900">
+                <div class="rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm sm:p-10 dark:border-slate-800 dark:bg-slate-900">
                     <x-empty-state
                         title="Belum ada pengaduan"
                         description="Anda belum pernah mengirimkan pengaduan."

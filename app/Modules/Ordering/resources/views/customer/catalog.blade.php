@@ -1,16 +1,12 @@
-<x-layouts.customer :title="'Katalog — ' . $koperasi->name" :koperasi="$koperasi">
-    <div class="mb-5 flex flex-wrap items-center justify-between gap-2">
+<x-layouts.app>
+    <div class="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
         <div>
-            <h1 class="text-xl font-extrabold">{{ $koperasi->name }}</h1>
-            <p class="text-xs text-slate-500">{{ $koperasi->address }}</p>
+            <h1 class="text-2xl font-bold text-slate-900 dark:text-white">{{ $koperasi->name }}</h1>
+            @if ($koperasi->address)
+                <p class="mt-1 text-sm text-slate-600 dark:text-slate-400">{{ $koperasi->address }}</p>
+            @endif
         </div>
-        <a
-            href="{{ route('customer.landing') }}"
-            class="inline-flex min-h-11 items-center rounded-lg border border-slate-300 px-3 text-xs font-semibold hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
-        >
-            ← Ganti Koperasi
-        </a>
-    </div>
 
-    <livewire:ordering::customer-catalog :koperasi-id="$koperasi->id" :koperasi-slug="$koperasi->slug" />
-</x-layouts.customer>
+        <livewire:ordering::customer-catalog :koperasiId="$koperasi->id" :koperasiSlug="$koperasi->slug" />
+    </div>
+</x-layouts.app>

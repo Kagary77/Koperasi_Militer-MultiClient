@@ -20,17 +20,30 @@ return Application::configure(basePath: dirname(__DIR__))
             PortalRoutes::pusat(base_path('routes/pusat.php'));
         },
     )
-    ->withMiddleware(function (Middleware $middleware): void {
+    // 👇 INI DIA BAGIAN YANG DICARI 👇
+           ->withMiddleware(function (Middleware $middleware): void {
         $middleware->alias([
-            'role' => EnsureUserHasRole::class,
-            'koperasi' => SetKoperasiContext::class,
-            'mfa' => EnsureMfaEnabled::class,
+            'auth.anggota'  => \App\Modules\Ordering\Http\Middleware\EnsureAnggotaAuthenticated::class,
+            'guest.anggota' => \App\Modules\Ordering\Http\Middleware\RedirectIfAnggotaAuthenticated::class,
+            'mfa'           => \App\Http\Middleware\EnsureMfaEnabled::class,
+            'role'          => \App\Http\Middleware\EnsureUserHasRole::class,
+            'koperasi'      => \App\Http\Middleware\SetKoperasiContext::class,
         ]);
 
         $middleware->validateCsrfTokens(except: [
             'webhooks/qris',
         ]);
+    
+
+        $middleware->validateCsrfTokens(except: [
+            'webhooks/qris',
+        ]);
     })
+
+       
+    
+
+    // 👆 SAMPAI SINI 👆
     ->withExceptions(function (Exceptions $exceptions): void {
         //
     })->create();

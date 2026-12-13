@@ -111,7 +111,7 @@
             <div class="mt-4 border-t border-slate-200 pt-4 text-xs dark:border-slate-800">
                 <p class="font-semibold text-slate-800 dark:text-slate-100">{{ $user?->name }}</p>
                 <p class="text-slate-500">{{ $user?->role === 'admin_koperasi' ? 'Admin Koperasi' : 'Kasir' }}</p>
-                <form method="POST" action="{{ route('logout') }}" class="mt-3">
+                <form method="POST" action="{{ Route::has('logout') ? route('logout') : route('customer.logout') }}" class="mt-3">
                     @csrf
                     <button
                         type="submit"
