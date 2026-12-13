@@ -1,5 +1,8 @@
 <?php
 
+use App\Http\Middleware\EnsureMfaEnabled;
+use App\Http\Middleware\EnsureUserHasRole;
+use App\Http\Middleware\SetKoperasiContext;
 use App\Support\Routing\PortalRoutes;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -17,9 +20,30 @@ return Application::configure(basePath: dirname(__DIR__))
             PortalRoutes::pusat(base_path('routes/pusat.php'));
         },
     )
-    ->withMiddleware(function (Middleware $middleware): void {
-        // Alias middleware role, koperasi, dan SecurityHeaders didaftarkan pada Tahap 0.3.
+    // 👇 INI DIA BAGIAN YANG DICARI 👇
+           ->withMiddleware(function (Middleware $middleware): void {
+        $middleware->alias([
+            'auth.anggota'  => \App\Modules\Ordering\Http\Middleware\EnsureAnggotaAuthenticated::class,
+            'guest.anggota' => \App\Modules\Ordering\Http\Middleware\RedirectIfAnggotaAuthenticated::class,
+            'mfa'           => \App\Http\Middleware\EnsureMfaEnabled::class,
+            'role'          => \App\Http\Middleware\EnsureUserHasRole::class,
+            'koperasi'      => \App\Http\Middleware\SetKoperasiContext::class,
+        ]);
+
+        $middleware->validateCsrfTokens(except: [
+            'webhooks/qris',
+        ]);
+    
+
+        $middleware->validateCsrfTokens(except: [
+            'webhooks/qris',
+        ]);
     })
+
+       
+    
+
+    // 👆 SAMPAI SINI 👆
     ->withExceptions(function (Exceptions $exceptions): void {
         //
     })->create();
