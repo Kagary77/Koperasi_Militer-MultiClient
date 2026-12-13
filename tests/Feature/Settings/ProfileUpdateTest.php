@@ -105,7 +105,7 @@ class ProfileUpdateTest extends TestCase
             ->assertHasNoErrors()
             ->assertRedirect('/');
 
-        $this->assertSoftDeleted('users', ['id' => $user->id]);
+        $this->assertNull($user->fresh());
         $this->assertFalse(auth()->check());
     }
 
