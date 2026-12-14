@@ -1,5 +1,25 @@
 <?php
 
+/**
+ * ============================================================================
+ * MIGRASI 3 — KERANJANG BELANJA, PESANAN ONLINE, & PENGADUAN PELANGGAN
+ * ============================================================================
+ * Fungsi:
+ *   Membangun tabel operasional transaksi online pelanggan dan layanan pengaduan:
+ *   1. `cart_items`  : Keranjang aktif pelanggan per unit koperasi (otomatis
+ *                      dibersihkan oleh CartInvalidationService jika produk habis).
+ *   2. `orders`      : Header pesanan online beserta snapshot tarif PPN & biaya
+ *                      nasional dari NationalTariffService pada saat checkout.
+ *   3. `order_items` : Rincian item pesanan dengan snapshot nama & harga produk.
+ *   4. `complaints`  : Tiket pengaduan anggota terhadap pesanan/layanan koperasi.
+ *
+ * Korelasi:
+ *   - Dikelola oleh modul `Ordering` (KoperasiOrderService, ComplaintService).
+ *   - Terhubung ke `payments.order_id` saat pelanggan membayar via QRIS Xendit.
+ *   - Perubahan status pesanan & respon pengaduan memicu notifikasi Email (Tahap R4).
+ * ============================================================================
+ */
+
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
@@ -8,6 +28,7 @@ return new class extends Migration
 {
     public function up(): void
     {
+        // 1. Keranjang Belanja Pelanggan (terisolasi per koperasi & customer)
         Schema::create('cart_items', function (Blueprint $table): void {
             $table->id();
             $table->foreignId('koperasi_id')->constrained('koperasis')->restrictOnDelete();
@@ -20,6 +41,7 @@ return new class extends Migration
             $table->index(['customer_id', 'koperasi_id']);
         });
 
+        // 2. Pesanan Online Pelanggan (aliran status: pending_payment -> paid -> processing -> ready -> completed / cancelled)
         Schema::create('orders', function (Blueprint $table): void {
             $table->id();
             $table->foreignId('koperasi_id')->constrained('koperasis')->restrictOnDelete();
@@ -38,6 +60,7 @@ return new class extends Migration
             $table->index(['customer_id', 'created_at']);
         });
 
+        // 3. Rincian Item Pesanan Online (immutable price & product name snapshot)
         Schema::create('order_items', function (Blueprint $table): void {
             $table->id();
             $table->foreignId('koperasi_id')->constrained('koperasis')->restrictOnDelete();
@@ -52,6 +75,7 @@ return new class extends Migration
             $table->index(['koperasi_id', 'order_id']);
         });
 
+        // 4. Pengaduan & Layanan Pelanggan
         Schema::create('complaints', function (Blueprint $table): void {
             $table->id();
             $table->foreignId('koperasi_id')->constrained('koperasis')->restrictOnDelete();

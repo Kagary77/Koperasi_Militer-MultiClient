@@ -2,6 +2,7 @@
 
 namespace App\Modules\Payments\Services;
 
+use App\Models\Customer;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Payment;
@@ -12,10 +13,34 @@ use App\Models\SaleItem;
 use App\Models\StockMutation;
 use App\Modules\Catalog\Events\CatalogChanged;
 use App\Modules\Catalog\Services\CartInvalidationService;
+use App\Modules\Ordering\Notifications\OrderStatusChangedNotification;
 use App\Modules\Payments\Events\PaymentSettled;
 use App\Services\Shared\AuditLogger;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
+/**
+ * ============================================================================
+ * LAYANAN PEMROSESAN WEBHOOK & SETTLEMENT XENDIT (Modul Payments — UC-09)
+ * ============================================================================
+ * Fungsi:
+ *   1. Memverifikasi header `x-callback-token` Xendit dan memvalidasi nominal
+ *      tagihan atas payload webhook `qr.payment`.
+ *   2. Menjamin idempotensi ketat melalui `payment_events.provider_event_id`
+ *      khusus event terverifikasi (`signature_valid = true`), sekaligus mencegah
+ *      serangan Event ID Poisoning dari permintaan bertoken tidak valid.
+ *   3. Menyelesaikan Pesanan Online (status `paid` + notifikasi Email & DB)
+ *      dan Transaksi POS QRIS (pemotongan stok atomik + status `paid`, atau
+ *      `voided` untuk SOP refund manual apabila stok habis).
+ *   4. Membatalkan otomatis tagihan QRIS kedaluwarsa 15 menit (dipanggil Scheduler).
+ *
+ * Korelasi:
+ *   - Controller pemanggil : XenditWebhookController (`POST /webhooks/xendit`).
+ *   - Scheduler pemanggil  : ExpirePendingPaymentsCommand (`payments:expire-pending`).
+ *   - Layanan terkait      : WebhookSignatureVerifier, CartInvalidationService,
+ *                            OrderStatusChangedNotification, AuditLogger.
+ * ============================================================================
+ */
 final class PaymentWebhookService
 {
     public function __construct(
@@ -25,108 +50,208 @@ final class PaymentWebhookService
     ) {}
 
     /**
-     * Memproses payload webhook QRIS secara idempoten dengan verifikasi HMAC-SHA256.
+     * Memproses payload webhook QRIS resmi dari Xendit (`event: qr.payment`).
      *
      * @param  array<string, mixed>  $payload
      * @return array{http_status: int, code: string, message: string}
      */
-    public function handleWebhook(string $rawBody, ?string $signature, array $payload): array
+    public function handleXenditWebhook(?string $callbackToken, array $payload): array
     {
-        $providerEventId = trim((string) ($payload['event_id'] ?? ''));
-        $paymentReference = trim((string) ($payload['payment_reference'] ?? ''));
-        $incomingStatus = strtolower(trim((string) ($payload['status'] ?? '')));
-        $incomingAmount = isset($payload['amount']) ? (int) $payload['amount'] : null;
+        $parsed = $this->parseXenditPayload($payload);
 
-        if ($providerEventId === '' || $paymentReference === '' || ! in_array($incomingStatus, ['settled', 'paid', 'expired', 'denied'], true)) {
-            return ['http_status' => 422, 'code' => 'invalid_payload', 'message' => 'Payload webhook tidak lengkap atau status tidak dikenal.'];
+        if (
+            $parsed['provider_event_id'] === ''
+            || ($parsed['payment_reference'] === '' && $parsed['provider_payment_id'] === '')
+            || $parsed['normalized_status'] === null
+        ) {
+            return [
+                'http_status' => 422,
+                'code' => 'invalid_payload',
+                'message' => 'Payload webhook Xendit tidak lengkap atau status tidak dikenali.',
+            ];
         }
 
+        // Cari rekaman pembayaran lintas tenant berdasarkan reference_id atau provider_payment_id (qr_id)
         $payment = Payment::query()
+            ->withoutGlobalScope('koperasi')
             ->with('koperasi')
-            ->where('payment_reference', $paymentReference)
+            ->when(
+                $parsed['payment_reference'] !== '',
+                fn ($q) => $q->where('payment_reference', $parsed['payment_reference']),
+                fn ($q) => $q->where('provider_payment_id', $parsed['provider_payment_id']),
+            )
             ->first();
 
         if (! $payment instanceof Payment || $payment->koperasi === null) {
-            return ['http_status' => 404, 'code' => 'payment_not_found', 'message' => 'Referensi pembayaran tidak ditemukan.'];
+            return [
+                'http_status' => 404,
+                'code' => 'payment_not_found',
+                'message' => 'Referensi pembayaran tidak ditemukan.',
+            ];
         }
 
-        // 1. Verifikasi HMAC-SHA256 atas raw request body menggunakan webhook_secret koperasi terkait.
-        $signatureValid = $this->verifier->verify($rawBody, $signature, $payment->koperasi);
+        // 1. Verifikasi header resmi x-callback-token Xendit (override koperasi atau default .env)
+        if (! $this->verifier->verify($callbackToken, $payment->koperasi)) {
+            // Gunakan prefix `rejected:` agar percobaan bertoken palsu tidak mencemari kunci idempotensi event sah
+            $rejectedEventId = substr('rejected:'.$parsed['provider_event_id'].':'.Str::lower(Str::random(8)), 0, 150);
 
-        if (! $signatureValid) {
-            $this->recordEventIfNotExists($payment, $providerEventId, $payload, false);
+            $this->recordEventIfNotExists(
+                payment: $payment,
+                providerEventId: $rejectedEventId,
+                eventType: $parsed['event_type'],
+                payload: $payload,
+                signatureValid: false,
+            );
 
             $this->audit->record(
                 action: 'webhook_invalid_signature',
                 modelType: Payment::class,
                 modelId: $payment->id,
                 oldValues: null,
-                newValues: ['provider_event_id' => $providerEventId, 'payment_reference' => $paymentReference],
+                newValues: [
+                    'provider_event_id' => $parsed['provider_event_id'],
+                    'payment_reference' => $payment->payment_reference,
+                ],
                 koperasiId: (int) $payment->koperasi_id,
                 actorType: 'webhook',
             );
 
-            return ['http_status' => 401, 'code' => 'invalid_signature', 'message' => 'Tanda tangan webhook tidak valid.'];
+            return [
+                'http_status' => 401,
+                'code' => 'invalid_callback_token',
+                'message' => 'Token callback webhook Xendit tidak valid.',
+            ];
         }
 
-        // 2. Idempotensi ketat berbasis provider_event_id (UC-09).
-        if (PaymentEvent::query()->where('provider_event_id', $providerEventId)->exists()) {
-            return ['http_status' => 200, 'code' => 'duplicate_ignored', 'message' => 'Event sudah pernah diproses.'];
+        // 2. Cek idempotensi cepat hanya pada event yang sudah terverifikasi (`signature_valid = true`)
+        if ($this->verifiedEventExists($parsed['provider_event_id'])) {
+            return [
+                'http_status' => 200,
+                'code' => 'duplicate_ignored',
+                'message' => 'Event webhook sudah pernah diproses sebelumnya.',
+            ];
         }
 
-        // 3. Validasi kesesuaian nominal transaksi.
-        if ($incomingAmount === null || $incomingAmount !== (int) $payment->amount) {
-            $this->recordEventIfNotExists($payment, $providerEventId, $payload, true);
+        // 3. Validasi kesesuaian nominal transaksi (cegah manipulasi nominal)
+        if ($parsed['amount'] === null || $parsed['amount'] !== (int) $payment->amount) {
+            $this->recordEventIfNotExists(
+                payment: $payment,
+                providerEventId: $parsed['provider_event_id'],
+                eventType: $parsed['event_type'],
+                payload: $payload,
+                signatureValid: true,
+            );
 
             $this->audit->record(
                 action: 'payment_amount_mismatch',
                 modelType: Payment::class,
                 modelId: $payment->id,
                 oldValues: ['expected_amount' => (int) $payment->amount],
-                newValues: ['incoming_amount' => $incomingAmount, 'provider_event_id' => $providerEventId],
+                newValues: [
+                    'incoming_amount' => $parsed['amount'],
+                    'provider_event_id' => $parsed['provider_event_id'],
+                ],
                 koperasiId: (int) $payment->koperasi_id,
                 actorType: 'webhook',
             );
 
-            return ['http_status' => 422, 'code' => 'amount_mismatch', 'message' => 'Nominal webhook tidak sesuai dengan tagihan.'];
+            return [
+                'http_status' => 422,
+                'code' => 'amount_mismatch',
+                'message' => 'Nominal pembayaran Xendit tidak sesuai dengan tagihan.',
+            ];
         }
 
-        $normalizedStatus = $incomingStatus === 'paid' ? 'settled' : $incomingStatus;
-
-        return DB::transaction(function () use ($payment, $providerEventId, $payload, $normalizedStatus): array {
+        return DB::transaction(function () use ($payment, $parsed, $payload): array {
             $lockedPayment = Payment::query()
+                ->withoutGlobalScope('koperasi')
                 ->lockForUpdate()
                 ->findOrFail($payment->id);
 
-            // Re-check idempotensi di dalam transaksi untuk mencegah race condition webhook paralel.
-            if (PaymentEvent::query()->where('provider_event_id', $providerEventId)->exists()) {
-                return ['http_status' => 200, 'code' => 'duplicate_ignored', 'message' => 'Event sudah pernah diproses.'];
+            // Re-check idempotensi di dalam transaksi untuk mencegah race condition webhook paralel
+            if ($this->verifiedEventExists($parsed['provider_event_id'])) {
+                return [
+                    'http_status' => 200,
+                    'code' => 'duplicate_ignored',
+                    'message' => 'Event webhook sudah pernah diproses sebelumnya.',
+                ];
             }
 
-            $this->recordEventIfNotExists($lockedPayment, $providerEventId, $payload, true);
+            $this->recordEventIfNotExists(
+                payment: $lockedPayment,
+                providerEventId: $parsed['provider_event_id'],
+                eventType: $parsed['event_type'],
+                payload: $payload,
+                signatureValid: true,
+            );
 
-            if ($normalizedStatus === 'settled') {
+            if ($parsed['normalized_status'] === 'settled') {
                 return $this->settleLockedPayment($lockedPayment, 'webhook');
             }
 
             $this->failOrExpireLockedPayment(
                 payment: $lockedPayment,
-                targetPaymentStatus: $normalizedStatus,
-                reason: $normalizedStatus === 'denied' ? 'Pembayaran ditolak oleh penyedia pembayaran.' : 'Batas waktu pembayaran QRIS telah berakhir.',
+                targetPaymentStatus: $parsed['normalized_status'],
+                reason: $parsed['normalized_status'] === 'denied'
+                    ? 'Pembayaran QRIS ditolak oleh Xendit.'
+                    : 'Batas waktu pembayaran QRIS telah berakhir.',
                 actorType: 'webhook',
             );
 
-            return ['http_status' => 200, 'code' => 'processed_'.$normalizedStatus, 'message' => 'Status pembayaran diperbarui.'];
+            return [
+                'http_status' => 200,
+                'code' => 'processed_'.$parsed['normalized_status'],
+                'message' => 'Status pembayaran berhasil diperbarui.',
+            ];
         }, attempts: 3);
     }
 
     /**
-     * Membatalkan satu tagihan pending yang sudah melewati batas waktu 15 menit (dipanggil Scheduler).
+     * Menyelesaikan pelunasan pembayaran yang terdeteksi lewat sinkronisasi API Xendit
+     * (`PaymentService::syncStatus` atau `simulateSandboxPayment`) secara 100% idempoten
+     * dengan mekanisme `provider_event_id` yang sama seperti webhook.
+     *
+     * @param  array<string, mixed>  $payload
+     * @return array{http_status: int, code: string, message: string}
+     */
+    public function settleFromApiSync(Payment $payment, string $providerEventId, array $payload): array
+    {
+        return DB::transaction(function () use ($payment, $providerEventId, $payload): array {
+            $lockedPayment = Payment::query()
+                ->withoutGlobalScope('koperasi')
+                ->lockForUpdate()
+                ->findOrFail($payment->id);
+
+            if ($this->verifiedEventExists($providerEventId)) {
+                return [
+                    'http_status' => 200,
+                    'code' => 'duplicate_ignored',
+                    'message' => 'Event pembayaran sudah pernah dicatat.',
+                ];
+            }
+
+            $this->recordEventIfNotExists(
+                payment: $lockedPayment,
+                providerEventId: $providerEventId,
+                eventType: 'qr.payment.sync',
+                payload: $payload,
+                signatureValid: true,
+            );
+
+            return $this->settleLockedPayment($lockedPayment, 'system');
+        }, attempts: 3);
+    }
+
+    /**
+     * Membatalkan otomatis satu tagihan QRIS pending yang melewati batas waktu 15 menit (Scheduler).
      */
     public function expirePendingPayment(int $paymentId): bool
     {
         return DB::transaction(function () use ($paymentId): bool {
-            $locked = Payment::query()->lockForUpdate()->find($paymentId);
+            $locked = Payment::query()
+                ->withoutGlobalScope('koperasi')
+                ->lockForUpdate()
+                ->find($paymentId);
 
             if (! $locked instanceof Payment || $locked->status !== 'pending' || ! $locked->isExpired()) {
                 return false;
@@ -144,12 +269,65 @@ final class PaymentWebhookService
     }
 
     /**
+     * Mengekstrak struktur payload webhook Xendit QR Codes (API 2022-07-31 maupun payload datar).
+     *
+     * @param  array<string, mixed>  $payload
+     * @return array{
+     *     event_type: string,
+     *     provider_event_id: string,
+     *     provider_payment_id: string,
+     *     payment_reference: string,
+     *     amount: ?int,
+     *     normalized_status: ?string
+     * }
+     */
+    private function parseXenditPayload(array $payload): array
+    {
+        $eventType = trim((string) ($payload['event'] ?? 'qr.payment'));
+        $data = is_array($payload['data'] ?? null) ? $payload['data'] : $payload;
+
+        $providerEventId = trim((string) ($data['id'] ?? $payload['id'] ?? ''));
+        $providerPaymentId = trim((string) ($data['qr_id'] ?? ($payload['qr_code']['id'] ?? '')));
+        $paymentReference = trim((string) (
+            $data['reference_id']
+            ?? $data['external_id']
+            ?? ($payload['qr_code']['external_id'] ?? '')
+        ));
+
+        $rawAmount = $data['amount'] ?? $payload['amount'] ?? null;
+        $amount = is_numeric($rawAmount) ? (int) round((float) $rawAmount) : null;
+
+        $rawStatus = strtoupper(trim((string) ($data['status'] ?? $payload['status'] ?? '')));
+        $normalizedStatus = match ($rawStatus) {
+            'SUCCEEDED', 'COMPLETED', 'PAID', 'SETTLED' => 'settled',
+            'EXPIRED' => 'expired',
+            'FAILED', 'DENIED', 'VOIDED' => 'denied',
+            default => null,
+        };
+
+        return [
+            'event_type' => $eventType !== '' ? $eventType : 'qr.payment',
+            'provider_event_id' => $providerEventId,
+            'provider_payment_id' => $providerPaymentId,
+            'payment_reference' => $paymentReference,
+            'amount' => $amount,
+            'normalized_status' => $normalizedStatus,
+        ];
+    }
+
+    /**
+     * Menentukan jalur pelunasan (Pesanan Online atau Transaksi POS) sesuai constraint XOR.
+     *
      * @return array{http_status: int, code: string, message: string}
      */
     private function settleLockedPayment(Payment $payment, string $actorType): array
     {
         if ($payment->status === 'settled') {
-            return ['http_status' => 200, 'code' => 'already_settled', 'message' => 'Pembayaran sudah lunas sebelumnya.'];
+            return [
+                'http_status' => 200,
+                'code' => 'already_settled',
+                'message' => 'Pembayaran sudah berstatus lunas sebelumnya.',
+            ];
         }
 
         if ($payment->order_id !== null) {
@@ -160,16 +338,23 @@ final class PaymentWebhookService
             return $this->settlePosSale($payment, $actorType);
         }
 
-        return ['http_status' => 422, 'code' => 'invalid_payment_target', 'message' => 'Target transaksi pembayaran tidak valid.'];
+        return [
+            'http_status' => 422,
+            'code' => 'invalid_payment_target',
+            'message' => 'Target transaksi pembayaran tidak valid.',
+        ];
     }
 
     /**
+     * Pelunasan Pesanan Online + pengiriman notifikasi Email & Database ke pelanggan.
+     *
      * @return array{http_status: int, code: string, message: string}
      */
     private function settleOnlineOrder(Payment $payment, string $actorType): array
     {
         $order = Order::query()
             ->withoutGlobalScope('koperasi')
+            ->with(['customer', 'koperasi:id,name'])
             ->where('koperasi_id', $payment->koperasi_id)
             ->lockForUpdate()
             ->findOrFail($payment->order_id);
@@ -192,12 +377,30 @@ final class PaymentWebhookService
                 actorType: $actorType,
             );
 
+            // Kirim konfirmasi pelunasan pesanan via Email SMTP & notifikasi in-app (Tahap R4)
+            $customer = $order->customer;
+            if ($customer instanceof Customer) {
+                $koperasiName = (string) ($order->koperasi?->name ?? 'Koperasi Militer');
+                $customer->notify(new OrderStatusChangedNotification(
+                    koperasiId: (int) $payment->koperasi_id,
+                    koperasiName: $koperasiName,
+                    orderId: (int) $order->id,
+                    orderNumber: (string) $order->order_number,
+                    status: 'paid',
+                    message: "Pembayaran QRIS untuk pesanan {$order->order_number} di {$koperasiName} telah diterima. Pesanan Anda segera diproses.",
+                ));
+            }
+
             event(new PaymentSettled($payment));
 
-            return ['http_status' => 200, 'code' => 'settled', 'message' => 'Pembayaran pesanan online berhasil dikonfirmasi.'];
+            return [
+                'http_status' => 200,
+                'code' => 'settled',
+                'message' => 'Pembayaran pesanan online berhasil dikonfirmasi.',
+            ];
         }
 
-        // Late settlement setelah order sudah terlanjur dibatalkan -> catat untuk SOP Refund Luar Sistem 1x24 jam.
+        // Late settlement pada order yang sudah dibatalkan -> catat untuk SOP Refund Luar Sistem (1x24 jam)
         $this->audit->record(
             action: 'order_late_settlement_requires_refund',
             modelType: Order::class,
@@ -208,10 +411,16 @@ final class PaymentWebhookService
             actorType: $actorType,
         );
 
-        return ['http_status' => 200, 'code' => 'late_settlement_logged', 'message' => 'Pembayaran diterima pada pesanan yang sudah dibatalkan; dicatat untuk peninjauan refund.'];
+        return [
+            'http_status' => 200,
+            'code' => 'late_settlement_logged',
+            'message' => 'Pembayaran diterima pada pesanan yang sudah dibatalkan; dicatat untuk peninjauan refund.',
+        ];
     }
 
     /**
+     * Pelunasan Transaksi POS QRIS disertai pemotongan stok atomik (UC-09).
+     *
      * @return array{http_status: int, code: string, message: string}
      */
     private function settlePosSale(Payment $payment, string $actorType): array
@@ -238,7 +447,11 @@ final class PaymentWebhookService
                 actorType: $actorType,
             );
 
-            return ['http_status' => 200, 'code' => 'late_settlement_logged', 'message' => 'Pembayaran POS diterima pada transaksi yang tidak lagi terbuka; dicatat untuk refund manual.'];
+            return [
+                'http_status' => 200,
+                'code' => 'late_settlement_logged',
+                'message' => 'Pembayaran POS diterima pada transaksi yang tidak lagi terbuka; dicatat untuk refund manual.',
+            ];
         }
 
         $items = SaleItem::query()
@@ -258,7 +471,7 @@ final class PaymentWebhookService
             ->get()
             ->keyBy('id');
 
-        // Cek ketersediaan stok seluruh item terlebih dahulu (UC-09 edge case 4c).
+        // Verifikasi kecukupan stok seluruh item sebelum melakukan pemotongan (cegah stok negatif)
         $shortages = [];
         foreach ($items as $item) {
             /** @var Product|null $product */
@@ -273,7 +486,6 @@ final class PaymentWebhookService
         }
 
         if ($shortages !== []) {
-            // Edge case 4c: stok tidak cukup saat settlement -> jangan kurangi stok menjadi negatif; tandai voided untuk refund manual 1x24 jam.
             $sale->forceFill(['status' => 'voided'])->save();
 
             $this->audit->record(
@@ -290,7 +502,11 @@ final class PaymentWebhookService
                 actorType: $actorType,
             );
 
-            return ['http_status' => 200, 'code' => 'insufficient_stock_voided', 'message' => 'Stok tidak mencukupi saat settlement; transaksi ditandai voided untuk refund manual.'];
+            return [
+                'http_status' => 200,
+                'code' => 'insufficient_stock_voided',
+                'message' => 'Stok tidak mencukupi saat pelunasan; transaksi ditandai voided untuk refund manual.',
+            ];
         }
 
         foreach ($items as $item) {
@@ -309,7 +525,7 @@ final class PaymentWebhookService
                 'quantity' => -$qty,
                 'reference_type' => 'sale',
                 'reference_id' => $sale->id,
-                'notes' => "POS QRIS {$sale->invoice_number}",
+                'notes' => "POS QRIS Xendit {$sale->invoice_number}",
                 'created_at' => now(),
             ])->save();
 
@@ -338,9 +554,16 @@ final class PaymentWebhookService
 
         event(new PaymentSettled($payment));
 
-        return ['http_status' => 200, 'code' => 'settled', 'message' => 'Pembayaran POS QRIS berhasil dikonfirmasi dan stok telah dipotong.'];
+        return [
+            'http_status' => 200,
+            'code' => 'settled',
+            'message' => 'Pembayaran POS QRIS berhasil dikonfirmasi dan stok telah dipotong.',
+        ];
     }
 
+    /**
+     * Menandai tagihan gagal/kedaluwarsa, membatalkan Order/Sale terkait, dan mengembalikan stok online.
+     */
     private function failOrExpireLockedPayment(
         Payment $payment,
         string $targetPaymentStatus,
@@ -446,11 +669,25 @@ final class PaymentWebhookService
     }
 
     /**
+     * Memeriksa apakah event Xendit terverifikasi sudah pernah dicatat pada `payment_events`.
+     */
+    private function verifiedEventExists(string $providerEventId): bool
+    {
+        return PaymentEvent::query()
+            ->where('provider_event_id', $providerEventId)
+            ->where('signature_valid', true)
+            ->exists();
+    }
+
+    /**
+     * Menyimpan log webhook ke `payment_events` secara idempoten.
+     *
      * @param  array<string, mixed>  $payload
      */
     private function recordEventIfNotExists(
         Payment $payment,
         string $providerEventId,
+        string $eventType,
         array $payload,
         bool $signatureValid,
     ): void {
@@ -462,6 +699,7 @@ final class PaymentWebhookService
         $event->forceFill([
             'payment_id' => $payment->id,
             'provider_event_id' => $providerEventId,
+            'event_type' => $eventType,
             'payload' => $payload,
             'signature_valid' => $signatureValid,
             'created_at' => now(),

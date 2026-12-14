@@ -4,6 +4,15 @@ namespace Database\Seeders;
 
 use Illuminate\Database\Seeder;
 
+/**
+ * ============================================================================
+ * ORKESTRATOR SEEDER UTAMA (database/seeders/DatabaseSeeder.php)
+ * ============================================================================
+ * Fungsi:
+ *   Menjalankan hanya data master wajib aplikasi secara bersih tanpa menyisipkan
+ *   data dummy (koperasi fiktif, produk palsu, maupun akun pelanggan palsu).
+ * ============================================================================
+ */
 class DatabaseSeeder extends Seeder
 {
     public function run(): void
@@ -14,9 +23,5 @@ class DatabaseSeeder extends Seeder
             MasterCategorySeeder::class,
             SuperAdminSeeder::class,
         ]);
-
-        if (app()->environment(['local', 'testing'])) {
-            $this->call(DemoKoperasiSeeder::class);
-        }
     }
 }

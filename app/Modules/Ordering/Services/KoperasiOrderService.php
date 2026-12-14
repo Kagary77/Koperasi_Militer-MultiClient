@@ -12,20 +12,43 @@ use App\Models\User;
 use App\Modules\Catalog\Events\CatalogChanged;
 use App\Modules\Ordering\Exceptions\OrderingException;
 use App\Modules\Ordering\Notifications\OrderStatusChangedNotification;
-use App\Modules\Payments\Jobs\SendWhatsAppNotificationJob;
 use App\Services\Shared\AuditLogger;
 use Illuminate\Support\Facades\DB;
 
+/**
+ * ============================================================================
+ * LAYANAN PENGELOLAAN PESANAN ONLINE KOPERASI (Modul Ordering — UC-15)
+ * ============================================================================
+ * Fungsi:
+ *   Mengelola siklus pemenuhan pesanan online oleh Admin Koperasi dan Kasir:
+ *   1. Memajukan status pesanan secara berurutan (`paid -> processing -> ready -> completed`).
+ *   2. Membatalkan pesanan lunas/diproses oleh Admin Koperasi dengan pengembalian
+ *      stok atomik (lockForUpdate + StockMutation + event CatalogChanged).
+ *   3. Mengirimkan pemberitahuan otomatis via Database + Email (SMTP) ke pelanggan.
+ *
+ * Korelasi:
+ *   - Tabel DB       : `orders`, `order_items`, `products`, `stock_mutations`, `audit_logs`.
+ *   - Konsumen UI    : Komponen Livewire `ordering::order-manager`.
+ *   - Notifikasi     : `App\Modules\Ordering\Notifications\OrderStatusChangedNotification` (Email + DB).
+ *   - Real-time Sync : Memicu `App\Modules\Catalog\Events\CatalogChanged` saat stok kembali.
+ * ============================================================================
+ */
 final class KoperasiOrderService
 {
-    /** @var array<string, string> */
+    /**
+     * Peta transisi status pesanan yang sah (strict state machine).
+     *
+     * @var array<string, string>
+     */
     public const ALLOWED_NEXT_STATUS = [
         'paid' => 'processing',
         'processing' => 'ready',
         'ready' => 'completed',
     ];
 
-    public function __construct(private AuditLogger $audit) {}
+    public function __construct(
+        private AuditLogger $audit,
+    ) {}
 
     /**
      * Memajukan status pesanan online satu tahap sesuai state machine (UC-15).
@@ -77,7 +100,8 @@ final class KoperasiOrderService
 
     /**
      * Pembatalan pesanan lunas/diproses oleh Admin Koperasi (UC-15).
-     * Mengembalikan stok secara atomik dan menginformasikan SOP Refund Luar Sistem (SLA 1x24 jam).
+     * Mengembalikan stok secara atomik, mencatat buku besar mutasi stok,
+     * dan mengirimkan surel pemberitahuan SOP Refund Luar Sistem (SLA 1x24 jam).
      *
      * @throws OrderingException
      */
@@ -106,6 +130,7 @@ final class KoperasiOrderService
 
             $oldStatus = (string) $locked->status;
 
+            // Urutkan product_id secara deterministik sebelum lockForUpdate untuk mencegah deadlock
             $items = OrderItem::query()
                 ->withoutGlobalScope('koperasi')
                 ->where('koperasi_id', $koperasi->id)
@@ -168,7 +193,7 @@ final class KoperasiOrderService
             );
 
             $message = "Pesanan {$locked->order_number} di {$koperasi->name} dibatalkan oleh Admin Koperasi. "
-                ."Alasan: {$cleanReason}. Pengembalian dana diproses melalui SOP Refund Luar Sistem (SLA peninjauan 1×24 jam).";
+                ."Alasan: {$cleanReason}. Pengembalian dana diproses melalui SOP Refund Luar Sistem (SLA peninjauan 1x24 jam).";
 
             $this->notifyCustomer($locked, $koperasi, $message);
 
@@ -176,6 +201,9 @@ final class KoperasiOrderService
         }, attempts: 3);
     }
 
+    /**
+     * Menyusun teks pesan pemberitahuan berdasarkan status pesanan terbaru.
+     */
     private function buildStatusMessage(Order $order, Koperasi $koperasi): string
     {
         return match ($order->status) {
@@ -186,6 +214,9 @@ final class KoperasiOrderService
         };
     }
 
+    /**
+     * Mengirimkan notifikasi in-app (`database`) dan Email (`mail` via SMTP) kepada pelanggan.
+     */
     private function notifyCustomer(Order $order, Koperasi $koperasi, string $message): void
     {
         $customer = $order->customer;
@@ -196,14 +227,11 @@ final class KoperasiOrderService
 
         $customer->notify(new OrderStatusChangedNotification(
             koperasiId: (int) $koperasi->id,
+            koperasiName: (string) $koperasi->name,
             orderId: (int) $order->id,
             orderNumber: (string) $order->order_number,
             status: (string) $order->status,
             message: $message,
         ));
-
-        if (is_string($customer->phone) && $customer->phone !== '') {
-            SendWhatsAppNotificationJob::dispatch($customer->phone, $message, 'order_status');
-        }
     }
 }
