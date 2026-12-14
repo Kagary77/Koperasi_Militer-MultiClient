@@ -2,16 +2,38 @@
 
 namespace App\Models;
 
-use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 
-class Customer extends Authenticatable
+/**
+ * ============================================================================
+ * MODEL PELANGGAN / ANGGOTA (app/Models/Customer.php)
+ * ============================================================================
+ * Fungsi:
+ *   Entitas autentikasi khusus guard `customer` (terpisah dari staf internal `web`).
+ *   Mengimplementasikan `MustVerifyEmail` untuk verifikasi akun berbasis Email
+ *   dan trait `Notifiable` untuk menerima notifikasi Email (SMTP) & database.
+ *
+ * Korelasi:
+ *   - Tabel DB   : `customers` (Migrasi 1).
+ *   - Guard Auth : `customer` pada config/auth.php.
+ *   - Notifikasi : Menerima Email verifikasi, perubahan status pesanan, tanggapan
+ *                  pengaduan, dan peringatan item keranjang habis (Tahap R4).
+ * ============================================================================
+ */
+class Customer extends Authenticatable implements MustVerifyEmail
 {
-    use HasFactory, Notifiable, SoftDeletes;
+    use Notifiable, SoftDeletes;
 
+    /**
+     * Atribut yang diizinkan untuk registrasi mandiri dan pembaruan profil pelanggan.
+     * Status sensitif (`is_active`, `email_verified_at`) tetap dilindungi dari mass assignment.
+     *
+     * @var list<string>
+     */
     protected $fillable = [
         'name',
         'email',
@@ -19,17 +41,24 @@ class Customer extends Authenticatable
         'password',
     ];
 
+    /**
+     * @var list<string>
+     */
     protected $hidden = [
         'password',
         'remember_token',
     ];
 
+    /**
+     * @return array<string, string>
+     */
     protected function casts(): array
     {
         return [
+            'email_verified_at' => 'datetime',
             'password' => 'hashed',
             'is_active' => 'boolean',
-            'is_verified' => 'boolean',
+            'deleted_at' => 'datetime',
         ];
     }
 
@@ -37,6 +66,18 @@ class Customer extends Authenticatable
     {
         return (bool) $this->is_active;
     }
+
+    /**
+     * Helper ringkas untuk mengecek apakah surel pelanggan telah terverifikasi.
+     */
+    public function isVerified(): bool
+    {
+        return $this->hasVerifiedEmail();
+    }
+
+    // ------------------------------------------------------------------------
+    // Relasi Eloquent
+    // ------------------------------------------------------------------------
 
     public function cartItems(): HasMany
     {

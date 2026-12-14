@@ -2,34 +2,51 @@
 
 namespace App\Models;
 
-use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
+/**
+ * ============================================================================
+ * MODEL TENANT KOPERASI (app/Models/Koperasi.php)
+ * ============================================================================
+ * Fungsi:
+ *   Merepresentasikan satu unit koperasi militer (tenant) sebagai batas utama
+ *   isolasi data (`koperasi_id`) di seluruh aplikasi.
+ *
+ * Korelasi:
+ *   - Tabel DB       : `koperasis` (Migrasi 1).
+ *   - Route Binding  : Menggunakan `slug` (/k/{koperasi:slug}/...) via SetKoperasiContext.
+ *   - Keamanan       : Kolom `gateway_merchant_id` & `gateway_credentials` selalu
+ *                      terenkripsi di database dan disembunyikan dari serialisasi array/JSON.
+ *   - Modul terkait  : Dikelola oleh `Pusat\Services\KoperasiManagementService` dan
+ *                      dibaca oleh `Payments\Gateways\XenditQrisGateway`.
+ * ============================================================================
+ */
 class Koperasi extends Model
 {
-    use HasFactory, SoftDeletes;
+    use SoftDeletes;
 
-    protected $fillable = [
-        'name',
-        'slug',
-        'address',
-        'phone',
-        'status',
-        'open_time',
-        'close_time',
-        'bank_name',
-        'bank_account_number',
-        'gateway_merchant_id',
-        'gateway_credentials',
-    ];
+    /**
+     * Mass assignment ditutup penuh; seluruh penulisan wajib lewat Service menggunakan forceFill().
+     *
+     * @var list<string>
+     */
+    protected $fillable = [];
 
+    /**
+     * Kredensial gateway tidak boleh pernah bocor saat model diserialisasi ke JSON/Livewire.
+     *
+     * @var list<string>
+     */
     protected $hidden = [
         'gateway_merchant_id',
         'gateway_credentials',
     ];
 
+    /**
+     * @return array<string, string>
+     */
     protected function casts(): array
     {
         return [
@@ -39,10 +56,33 @@ class Koperasi extends Model
         ];
     }
 
+    /**
+     * Kunci resolusi rute URL default menggunakan `slug` (contoh: /k/primkopad-yonif-501).
+     */
+    public function getRouteKeyName(): string
+    {
+        return 'slug';
+    }
+
     public function isActive(): bool
     {
         return $this->status === 'active';
     }
+
+    /**
+     * Mengecek apakah unit koperasi ini memakai override kredensial Xendit sendiri
+     * atau mengikuti akun Xendit Sandbox terpusat dari .env.
+     */
+    public function usesCustomXendit(): bool
+    {
+        $creds = is_array($this->gateway_credentials) ? $this->gateway_credentials : [];
+
+        return ! empty($creds['xendit_secret_key']);
+    }
+
+    // ------------------------------------------------------------------------
+    // Relasi Eloquent Lintas Modul
+    // ------------------------------------------------------------------------
 
     public function users(): HasMany
     {
@@ -74,14 +114,14 @@ class Koperasi extends Model
         return $this->hasMany(CashierShift::class);
     }
 
-    public function payments(): HasMany
-    {
-        return $this->hasMany(Payment::class);
-    }
-
     public function complaints(): HasMany
     {
         return $this->hasMany(Complaint::class);
+    }
+
+    public function payments(): HasMany
+    {
+        return $this->hasMany(Payment::class);
     }
 
     public function reportSnapshots(): HasMany
