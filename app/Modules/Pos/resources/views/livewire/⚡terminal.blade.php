@@ -1,17 +1,33 @@
 <?php
 
+/**
+ * ============================================================================
+ * KOMPONEN LIVEWIRE: TERMINAL POS & SHIFT KASIR (`pos::terminal`)
+ * ============================================================================
+ * Fungsi:
+ *   Antarmuka layar sentuh operasional kasir koperasi:
+ *   1. Buka/tutup shift kasir beserta rekap selisih kas fisik.
+ *   2. Pemindaian barcode / pemilihan produk cepat dan pengelolaan keranjang POS.
+ *   3. Pembayaran Tunai (potong stok instan) & QRIS Dinamis Xendit (polling
+ *      status real-time + simulasi resmi Xendit Sandbox untuk pengembangan).
+ *   4. Pengajuan Void transaksi oleh kasir untuk ditinjau Admin Koperasi.
+ *
+ * Korelasi:
+ *   - Layanan POS        : CashierShiftService, PosService, PosVoidService.
+ *   - Layanan Pembayaran : PaymentService (Xendit QR Codes API), QrisImage (SVG).
+ *   - Isolasi Tenant     : KoperasiContext + verifikasi peran/tenant di `booted()`.
+ * ============================================================================
+ */
+
 use App\Models\CashierShift;
 use App\Models\Koperasi;
 use App\Models\Payment;
 use App\Models\Product;
 use App\Models\Sale;
 use App\Models\User;
-use App\Modules\Payments\Contracts\PaymentGateway;
 use App\Modules\Payments\Exceptions\PaymentException;
 use App\Modules\Payments\Services\PaymentService;
-use App\Modules\Payments\Services\PaymentWebhookService;
 use App\Modules\Payments\Services\QrisImage;
-use App\Modules\Payments\Services\WebhookSignatureVerifier;
 use App\Modules\Pos\Exceptions\PosException;
 use App\Modules\Pos\Services\CashierShiftService;
 use App\Modules\Pos\Services\PosService;
@@ -19,7 +35,6 @@ use App\Modules\Pos\Services\PosVoidService;
 use App\Support\Tenancy\KoperasiContext;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Str;
 use Livewire\Attributes\Computed;
 use Livewire\Component;
 
@@ -29,7 +44,9 @@ new class extends Component
 
     public string $koperasiSlug = '';
 
-    // Shift Kasir
+    // ------------------------------------------------------------------------
+    // State Shift Kasir
+    // ------------------------------------------------------------------------
     public int $openingBalance = 0;
 
     public bool $showCloseShift = false;
@@ -39,7 +56,9 @@ new class extends Component
     /** @var array{opening: int, expected: int, actual: int, difference: int}|null */
     public ?array $closedSummary = null;
 
-    // Keranjang POS: [product_id => quantity]
+    // ------------------------------------------------------------------------
+    // State Keranjang & Pencarian POS: [product_id => quantity]
+    // ------------------------------------------------------------------------
     /** @var array<int, int> */
     public array $cart = [];
 
@@ -47,17 +66,20 @@ new class extends Component
 
     public string $search = '';
 
-    // Pembayaran
+    // ------------------------------------------------------------------------
+    // State Pembayaran Tunai & QRIS Xendit
+    // ------------------------------------------------------------------------
     public string $paymentMethod = 'cash';
 
     public int $amountPaid = 0;
 
     public ?int $lastSaleId = null;
 
-    // Pembayaran QRIS Aktif
     public ?int $activeQrisPaymentId = null;
 
-    // Pengajuan Void oleh Kasir
+    // ------------------------------------------------------------------------
+    // State Pengajuan Void oleh Kasir
+    // ------------------------------------------------------------------------
     public ?int $voidingSaleId = null;
 
     public string $voidReason = '';
@@ -68,6 +90,9 @@ new class extends Component
         $this->koperasiSlug = $koperasiSlug;
     }
 
+    /**
+     * Penjaga otorisasi dan konteks tenant pada setiap siklus permintaan Livewire.
+     */
     public function booted(): void
     {
         $user = Auth::guard('web')->user();
@@ -198,10 +223,17 @@ new class extends Component
         return app(QrisImage::class)->svg((string) $payment->qris_payload, 220);
     }
 
+    /**
+     * Tombol simulasi Xendit Sandbox hanya muncul pada lingkungan local/testing
+     * dan jika kunci API koperasi (atau default .env) adalah kunci Xendit Sandbox (`xnd_development_*`).
+     */
     #[Computed]
     public function canSimulateSandboxQris(): bool
     {
-        return app()->environment(['local', 'testing']) && app(PaymentGateway::class)->isSandbox();
+        $koperasi = app(KoperasiContext::class)->koperasi();
+
+        return app()->environment(['local', 'testing'])
+            && app(PaymentService::class)->isSandboxFor($koperasi);
     }
 
     public function openShift(): void
@@ -342,6 +374,9 @@ new class extends Component
         $this->amountPaid = $this->cartTotal;
     }
 
+    /**
+     * Memproses transaksi POS Tunai maupun QRIS Dinamis Xendit.
+     */
     public function checkout(): void
     {
         $this->resetErrorBag('pos');
@@ -367,7 +402,7 @@ new class extends Component
                 $payment = app(PaymentService::class)->initiateForSale($sale);
                 $this->activeQrisPaymentId = $payment->id;
                 unset($this->activeQrisPayment, $this->activeQrisSvg);
-                session()->flash('status', "QRIS dinamis {$sale->invoice_number} siap dipindai pembeli.");
+                session()->flash('status', "QRIS dinamis Xendit {$sale->invoice_number} siap dipindai pembeli.");
             } else {
                 $this->activeQrisPaymentId = null;
                 session()->flash(
@@ -382,6 +417,10 @@ new class extends Component
         }
     }
 
+    /**
+     * Menyegarkan status QRIS dari database sekaligus melakukan sinkronisasi langsung
+     * ke API Xendit apabila masih pending (memudahkan pengujian lokal tanpa ngrok).
+     */
     public function refreshQrisStatus(): void
     {
         $payment = $this->activeQrisPayment;
@@ -389,38 +428,39 @@ new class extends Component
             return;
         }
 
-        $fresh = $payment->fresh(['sale']);
+        $fresh = app(PaymentService::class)->syncStatus($payment);
         unset($this->activeQrisPayment, $this->activeQrisSvg, $this->shiftSales, $this->products, $this->lastSale);
 
-        if ($fresh !== null && $fresh->isSettled()) {
+        if ($fresh->isSettled()) {
             $this->activeQrisPaymentId = null;
             session()->flash('status', "Pembayaran QRIS {$fresh->sale?->invoice_number} lunas dan stok telah diperbarui.");
         }
     }
 
+    /**
+     * Menjalankan simulasi pembayaran QRIS resmi melalui API Xendit Sandbox.
+     */
     public function simulateSandboxQrisSettlement(): void
     {
         abort_unless($this->canSimulateSandboxQris, 403);
+        $this->resetErrorBag('pos');
 
         $payment = $this->activeQrisPayment;
         if ($payment === null || $payment->status !== 'pending') {
             return;
         }
 
-        $koperasi = app(KoperasiContext::class)->koperasi();
-        $secret = (string) ($koperasi->gateway_credentials['webhook_secret'] ?? '');
+        try {
+            $settled = app(PaymentService::class)->simulateSandboxPayment($payment);
+            unset($this->activeQrisPayment, $this->activeQrisSvg, $this->shiftSales, $this->products, $this->lastSale);
 
-        $payload = [
-            'event_id' => 'SBX-EVT-'.strtoupper(Str::random(12)),
-            'payment_reference' => $payment->payment_reference,
-            'status' => 'settled',
-            'amount' => (int) $payment->amount,
-        ];
-        $rawBody = (string) json_encode($payload);
-        $signature = app(WebhookSignatureVerifier::class)->sign($rawBody, $secret);
-
-        app(PaymentWebhookService::class)->handleWebhook($rawBody, $signature, $payload);
-        $this->refreshQrisStatus();
+            if ($settled->isSettled()) {
+                $this->activeQrisPaymentId = null;
+                session()->flash('status', "Simulasi Xendit Sandbox berhasil: {$settled->sale?->invoice_number} lunas dan stok telah dipotong.");
+            }
+        } catch (PaymentException $e) {
+            $this->addError('pos', $e->getMessage());
+        }
     }
 
     public function dismissQrisPanel(): void
@@ -477,6 +517,7 @@ new class extends Component
         </div>
     @enderror
 
+    {{-- Rekap Kas Fisik Setelah Shift Ditutup --}}
     @if ($closedSummary !== null)
         <section class="rounded-xl border border-emerald-300 bg-emerald-50 p-5 dark:border-emerald-800 dark:bg-emerald-950/30" data-test="shift-summary">
             <h2 class="text-base font-bold text-emerald-900 dark:text-emerald-200">Rekap Penutupan Shift</h2>
@@ -495,6 +536,7 @@ new class extends Component
     @endif
 
     @if ($this->activeShift === null)
+        {{-- Form Pembukaan Shift Kasir --}}
         <section class="mx-auto max-w-md rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
             <h2 class="text-lg font-bold">Buka Shift Kasir</h2>
             <p class="mt-1 text-sm text-slate-500">Masukkan modal awal uang tunai di laci kasir sebelum memulai transaksi POS.</p>
@@ -508,6 +550,7 @@ new class extends Component
             </form>
         </section>
     @else
+        {{-- Bar Status Shift Aktif --}}
         <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-900">
             <div class="text-sm">
                 <span class="font-semibold text-emerald-700 dark:text-emerald-400">● Shift Aktif</span>
@@ -521,6 +564,7 @@ new class extends Component
             </x-button>
         </div>
 
+        {{-- Form Penutupan Shift --}}
         @if ($showCloseShift)
             <section class="rounded-xl border-2 border-slate-900 bg-white p-5 dark:border-slate-100 dark:bg-slate-900">
                 <h2 class="text-base font-bold">Tutup Shift Kasir</h2>
@@ -534,10 +578,10 @@ new class extends Component
             </section>
         @endif
 
-        {{-- Panel QRIS Dinamis Aktif (UC-08 & UC-09) --}}
+        {{-- Panel QRIS Dinamis Xendit Aktif (UC-08 & UC-09) --}}
         @if ($this->activeQrisPayment)
             <section
-                wire:poll.3s="refreshQrisStatus"
+                wire:poll.5s="refreshQrisStatus"
                 data-test="pos-qris-panel"
                 class="flex flex-col items-center gap-4 rounded-xl border-2 border-slate-900 bg-white p-6 text-center sm:flex-row sm:text-left dark:border-slate-200 dark:bg-slate-900"
             >
@@ -545,16 +589,16 @@ new class extends Component
                     {!! $this->activeQrisSvg !!}
                 </div>
                 <div class="flex-1 space-y-2">
-                    <p class="text-xs font-semibold uppercase tracking-wider text-slate-500">Pembayaran QRIS Dinamis</p>
+                    <p class="text-xs font-semibold uppercase tracking-wider text-slate-500">Pembayaran QRIS Dinamis (Xendit)</p>
                     <p class="font-mono text-sm font-bold">{{ $this->activeQrisPayment->sale?->invoice_number }} · {{ $this->activeQrisPayment->payment_reference }}</p>
                     <p class="text-2xl font-extrabold">Rp {{ number_format((int) $this->activeQrisPayment->amount, 0, ',', '.') }}</p>
                     <p class="text-xs text-slate-500">
                         Berlaku hingga {{ $this->activeQrisPayment->expired_at->setTimezone(config('app.display_timezone'))->format('H:i:s') }} WIB · Status: <strong class="uppercase">{{ $this->activeQrisPayment->status }}</strong>
                     </p>
                     <div class="flex flex-wrap justify-center gap-2 pt-2 sm:justify-start">
-                        <x-button type="button" variant="secondary" wire:click="refreshQrisStatus">Cek Status</x-button>
+                        <x-button type="button" variant="secondary" wire:click="refreshQrisStatus">Cek Status Xendit</x-button>
                         @if ($this->canSimulateSandboxQris && $this->activeQrisPayment->status === 'pending')
-                            <x-button type="button" wire:click="simulateSandboxQrisSettlement">Simulasi Bayar QRIS (Sandbox)</x-button>
+                            <x-button type="button" wire:click="simulateSandboxQrisSettlement">Simulasi Bayar (Xendit Sandbox)</x-button>
                         @endif
                         <x-button type="button" variant="secondary" wire:click="dismissQrisPanel">Tutup Panel</x-button>
                     </div>
@@ -582,6 +626,7 @@ new class extends Component
 
         {{-- Grid Terminal POS --}}
         <div class="grid grid-cols-1 gap-6 lg:grid-cols-12">
+            {{-- Katalog Cepat & Pemindai Barcode --}}
             <section class="space-y-4 lg:col-span-7">
                 <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <form wire:submit="scanBarcode" class="flex gap-2">
@@ -626,6 +671,7 @@ new class extends Component
                 </div>
             </section>
 
+            {{-- Keranjang Belanja & Pembayaran --}}
             <section class="flex flex-col rounded-xl border border-slate-200 bg-white p-5 lg:col-span-5 dark:border-slate-800 dark:bg-slate-900">
                 <div class="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-slate-800">
                     <h2 class="text-base font-bold">Keranjang POS</h2>
@@ -680,7 +726,7 @@ new class extends Component
                                 'border-slate-300 text-slate-700 dark:border-slate-700 dark:text-slate-200' => $paymentMethod !== 'qris',
                             ])
                         >
-                            QRIS Dinamis
+                            QRIS Xendit
                         </button>
                     </div>
 
@@ -697,11 +743,11 @@ new class extends Component
                             </p>
                         @endif
                     @else
-                        <p class="text-xs text-slate-500">Transaksi QRIS dibuat berstatus <strong>open</strong>; stok dipotong saat pembayaran QRIS terverifikasi (UC-09).</p>
+                        <p class="text-xs text-slate-500">Transaksi QRIS Xendit dibuat berstatus <strong>open</strong>; stok dipotong saat pembayaran terverifikasi (UC-09).</p>
                     @endif
 
                     <x-button type="button" wire:click="checkout" :disabled="$cart === []" class="w-full">
-                        {{ $paymentMethod === 'cash' ? 'Bayar Tunai & Selesai' : 'Tampilkan QRIS Dinamis' }}
+                        {{ $paymentMethod === 'cash' ? 'Bayar Tunai & Selesai' : 'Tampilkan QRIS Xendit' }}
                     </x-button>
                 </div>
             </section>

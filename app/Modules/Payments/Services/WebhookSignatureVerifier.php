@@ -4,30 +4,45 @@ namespace App\Modules\Payments\Services;
 
 use App\Models\Koperasi;
 
+/**
+ * ============================================================================
+ * VERIFIKATOR CALLBACK TOKEN WEBHOOK XENDIT (Modul Payments)
+ * ============================================================================
+ * Fungsi:
+ *   Memverifikasi keaslian permintaan webhook yang masuk dari server Xendit
+ *   dengan membandingkan header `x-callback-token` terhadap Verification Token
+ *   milik koperasi (atau default terpusat pada .env) secara constant-time (`hash_equals`)
+ *   untuk mencegah timing attack.
+ *
+ * Korelasi:
+ *   - Membaca token dari : App\Modules\Payments\Services\XenditCredentialResolver.
+ *   - Dipakai oleh       : App\Modules\Payments\Services\PaymentWebhookService
+ *                          dan App\Modules\Payments\Http\Controllers\XenditWebhookController.
+ * ============================================================================
+ */
 final class WebhookSignatureVerifier
 {
-    public const HEADER_NAME = 'X-Qris-Signature';
+    /** Header resmi Xendit untuk autentikasi webhook callback. */
+    public const HEADER_NAME = 'x-callback-token';
 
-    public function sign(string $rawBody, string $secret): string
-    {
-        return hash_hmac('sha256', $rawBody, $secret);
-    }
+    public function __construct(
+        private XenditCredentialResolver $credentials,
+    ) {}
 
-    public function verify(string $rawBody, ?string $signature, Koperasi $koperasi): bool
+    /**
+     * Membandingkan token dari header webhook Xendit terhadap token resmi terdaftar.
+     */
+    public function verify(?string $callbackToken, Koperasi $koperasi): bool
     {
-        if ($signature === null || trim($signature) === '') {
+        if ($callbackToken === null || trim($callbackToken) === '') {
             return false;
         }
 
-        $credentials = $koperasi->gateway_credentials;
-        $secret = is_array($credentials) ? (string) ($credentials['webhook_secret'] ?? '') : '';
-
-        if ($secret === '') {
+        $expected = $this->credentials->webhookToken($koperasi);
+        if ($expected === '') {
             return false;
         }
 
-        $expected = $this->sign($rawBody, $secret);
-
-        return hash_equals($expected, trim($signature));
+        return hash_equals($expected, trim($callbackToken));
     }
 }
