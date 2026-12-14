@@ -1,20 +1,36 @@
 <?php
 
-namespace App\Modules\Koperasi\Services;
+namespace App\Modules\Pusat\Services;
 
 use App\Models\Category;
 use App\Models\User;
 use App\Services\Shared\AuditLogger;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
+use InvalidArgumentException;
 
+/**
+ * ============================================================================
+ * LAYANAN MASTER KATEGORI GLOBAL (Modul Pusat)
+ * ============================================================================
+ * Fungsi:
+ *   Mengelola kategori standar nasional (`categories.koperasi_id = NULL`) yang
+ *   dapat digunakan oleh seluruh unit koperasi di dalam katalog produk mereka.
+ *
+ * Korelasi:
+ *   - Tabel DB: `categories` (baris global ditandai `koperasi_id = NULL`), `audit_logs`.
+ *   - Model: App\Models\Category (dibaca lintas tenant oleh modul Catalog pada scope Koperasi & Pelanggan).
+ *   - Konsumen UI: Komponen Livewire `pusat::global-settings-manager`.
+ * ============================================================================
+ */
 final class GlobalCategoryService
 {
-    public function __construct(private AuditLogger $audit) {}
+    public function __construct(
+        private AuditLogger $audit,
+    ) {}
 
     /**
-     * Membuat kategori global baru secara atomik.
+     * Membuat kategori global baru secara atomik dan mencatat audit trail.
      *
      * @param  array{name: string, slug?: ?string, is_active?: bool}  $data
      */
@@ -26,24 +42,12 @@ final class GlobalCategoryService
             $isActive = (bool) ($data['is_active'] ?? true);
 
             $category = new Category;
-            $attributes = [
+            $category->forceFill([
+                'koperasi_id' => null, // NULL menandakan kategori standar global milik Pusat
                 'name' => $name,
                 'slug' => $slug,
-            ];
-
-            if (Schema::hasColumn('categories', 'koperasi_id')) {
-                $attributes['koperasi_id'] = null;
-            }
-            if (Schema::hasColumn('categories', 'is_global')) {
-                $attributes['is_global'] = true;
-            }
-            if (Schema::hasColumn('categories', 'is_active')) {
-                $attributes['is_active'] = $isActive;
-            } elseif (Schema::hasColumn('categories', 'status')) {
-                $attributes['status'] = $isActive ? 'active' : 'inactive';
-            }
-
-            $category->forceFill($attributes)->save();
+                'is_active' => $isActive,
+            ])->save();
 
             $this->audit->record(
                 action: 'global_category_created',
@@ -55,8 +59,9 @@ final class GlobalCategoryService
                     'slug' => $category->slug,
                     'is_active' => $isActive,
                 ],
-                actorType: 'user',
                 koperasiId: null,
+                userId: (int) $actor->id,
+                actorType: 'user',
             );
 
             return $category;
@@ -64,7 +69,8 @@ final class GlobalCategoryService
     }
 
     /**
-     * Memperbarui nama atau status aktif kategori global.
+     * Memperbarui nama atau status aktif kategori global yang sudah ada.
+     * Menolak perubahan apabila kategori yang diberikan milik tenant koperasi tertentu.
      *
      * @param  array{name: string, is_active: bool}  $data
      */
@@ -73,27 +79,22 @@ final class GlobalCategoryService
         return DB::transaction(function () use ($category, $data, $actor): Category {
             $locked = Category::query()->lockForUpdate()->findOrFail($category->id);
 
-            $oldActive = Schema::hasColumn('categories', 'is_active')
-                ? (bool) $locked->is_active
-                : (($locked->status ?? 'active') === 'active');
+            // Penjagaan batas wewenang: Pusat hanya mengubah kategori global (koperasi_id = NULL)
+            if ($locked->koperasi_id !== null) {
+                throw new InvalidArgumentException('Hanya kategori global yang dapat diubah melalui Portal Pusat.');
+            }
 
             $oldValues = [
                 'name' => $locked->name,
-                'is_active' => $oldActive,
+                'is_active' => (bool) $locked->is_active,
             ];
 
             $newActive = (bool) $data['is_active'];
-            $updates = [
+
+            $locked->forceFill([
                 'name' => trim($data['name']),
-            ];
-
-            if (Schema::hasColumn('categories', 'is_active')) {
-                $updates['is_active'] = $newActive;
-            } elseif (Schema::hasColumn('categories', 'status')) {
-                $updates['status'] = $newActive ? 'active' : 'inactive';
-            }
-
-            $locked->forceFill($updates)->save();
+                'is_active' => $newActive,
+            ])->save();
 
             $this->audit->record(
                 action: 'global_category_updated',
@@ -104,14 +105,18 @@ final class GlobalCategoryService
                     'name' => $locked->name,
                     'is_active' => $newActive,
                 ],
-                actorType: 'user',
                 koperasiId: null,
+                userId: (int) $actor->id,
+                actorType: 'user',
             );
 
             return $locked;
         });
     }
 
+    /**
+     * Menghasilkan slug unik pada ruang lingkup kategori global.
+     */
     private function generateUniqueSlug(string $source): string
     {
         $base = Str::slug($source);
@@ -122,7 +127,7 @@ final class GlobalCategoryService
         $slug = $base;
         $counter = 2;
 
-        while (Category::query()->where('slug', $slug)->exists()) {
+        while (Category::query()->whereNull('koperasi_id')->where('slug', $slug)->exists()) {
             $slug = $base.'-'.$counter;
             $counter++;
         }
