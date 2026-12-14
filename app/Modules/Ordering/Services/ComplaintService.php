@@ -8,15 +8,32 @@ use App\Models\Koperasi;
 use App\Models\User;
 use App\Modules\Ordering\Exceptions\OrderingException;
 use App\Modules\Ordering\Notifications\ComplaintRespondedNotification;
-use App\Modules\Payments\Jobs\SendWhatsAppNotificationJob;
 use App\Services\Shared\AuditLogger;
 use Illuminate\Support\Facades\DB;
 
+/**
+ * ============================================================================
+ * LAYANAN PENGELOLAAN PENGADUAN PELANGGAN (Modul Ordering — UC-17)
+ * ============================================================================
+ * Fungsi:
+ *   Memproses tanggapan resmi Admin Koperasi atas tiket pengaduan pelanggan,
+ *   memperbarui status tiket secara atomik, mencatat audit trail, dan mengirim
+ *   notifikasi in-app (`database`) serta Email (`mail` via SMTP) ke pelanggan.
+ *
+ * Korelasi:
+ *   - Tabel DB    : `complaints`, `customers`, `audit_logs`, `notifications`.
+ *   - Konsumen UI : Komponen Livewire `ordering::complaint-manager`.
+ *   - Notifikasi  : `App\Modules\Ordering\Notifications\ComplaintRespondedNotification`.
+ * ============================================================================
+ */
 final class ComplaintService
 {
+    /** @var list<string> */
     public const ALLOWED_TARGET_STATUSES = ['processing', 'resolved', 'rejected'];
 
-    public function __construct(private AuditLogger $audit) {}
+    public function __construct(
+        private AuditLogger $audit,
+    ) {}
 
     /**
      * Admin Koperasi menanggapi dan memperbarui status pengaduan pelanggan (UC-17).
@@ -75,20 +92,17 @@ final class ComplaintService
                 userId: (int) $admin->id,
             );
 
+            // Kirim tanggapan ke in-app notification & Email SMTP pelanggan
             $customer = $locked->customer;
             if ($customer instanceof Customer) {
                 $customer->notify(new ComplaintRespondedNotification(
                     koperasiId: (int) $koperasi->id,
+                    koperasiName: (string) $koperasi->name,
                     complaintId: (int) $locked->id,
                     subject: (string) $locked->subject,
                     status: $status,
                     adminResponse: $cleanResponse,
                 ));
-
-                if (is_string($customer->phone) && $customer->phone !== '') {
-                    $waMessage = "Tanggapan Pengaduan {$koperasi->name} (\"{$locked->subject}\") — Status: {$status}. {$cleanResponse}";
-                    SendWhatsAppNotificationJob::dispatch($customer->phone, $waMessage, 'complaint_response');
-                }
             }
 
             return $locked;

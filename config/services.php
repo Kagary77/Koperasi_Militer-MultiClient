@@ -1,5 +1,22 @@
 <?php
 
+/**
+ * ============================================================================
+ * KONFIGURASI LAYANAN PIHAK KETIGA (config/services.php)
+ * ============================================================================
+ * Fungsi:
+ *   Menyimpan konfigurasi layanan eksternal aplikasi (email provider pihak
+ *   ketiga dan Xendit Payment Gateway terpusat sebagai default seluruh koperasi).
+ *
+ * Korelasi:
+ *   - Seluruh dependensi WhatsApp & Fake QRIS telah dihapus pada Refactor v2.
+ *   - Blok `xendit` dibaca oleh `App\Modules\Payments\Gateways\XenditQrisGateway`
+ *     dan `App\Modules\Payments\Services\WebhookSignatureVerifier` (Tahap R5).
+ *   - Kredensial default di sini dapat di-override per koperasi secara opsional
+ *     melalui `koperasis.gateway_credentials` (dikelola Portal Pusat).
+ * ============================================================================
+ */
+
 return [
 
     'postmark' => [
@@ -23,13 +40,15 @@ return [
         ],
     ],
 
-    'qris' => [
-        'expiry_seconds' => (int) env('QRIS_EXPIRY_SECONDS', 900),
-        'fake_unavailable' => (bool) env('QRIS_FAKE_UNAVAILABLE', false),
-    ],
-
-    'whatsapp' => [
-        'fake_unavailable' => (bool) env('WHATSAPP_FAKE_UNAVAILABLE', false),
+    // ------------------------------------------------------------------------
+    // Xendit Sandbox / Production Terpusat (Default Payment Gateway QRIS)
+    // ------------------------------------------------------------------------
+    'xendit' => [
+        'secret_key' => env('XENDIT_SECRET_KEY', ''),
+        'webhook_token' => env('XENDIT_WEBHOOK_TOKEN', ''),
+        'base_url' => rtrim((string) env('XENDIT_BASE_URL', 'https://api.xendit.co'), '/'),
+        'api_version' => env('XENDIT_API_VERSION', '2022-07-31'),
+        'qris_expiry_seconds' => (int) env('XENDIT_QRIS_EXPIRY_SECONDS', 900), // default 15 menit
     ],
 
 ];

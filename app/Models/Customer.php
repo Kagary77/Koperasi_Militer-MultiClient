@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Notifications\VerifyCustomerEmailNotification;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -20,8 +21,8 @@ use Illuminate\Notifications\Notifiable;
  * Korelasi:
  *   - Tabel DB   : `customers` (Migrasi 1).
  *   - Guard Auth : `customer` pada config/auth.php.
- *   - Notifikasi : Menerima Email verifikasi, perubahan status pesanan, tanggapan
- *                  pengaduan, dan peringatan item keranjang habis (Tahap R4).
+ *   - Notifikasi : Mengirim `VerifyCustomerEmailNotification`, `OrderStatusChangedNotification`,
+ *                  `ComplaintRespondedNotification`, dan `CartItemRemovedNotification`.
  * ============================================================================
  */
 class Customer extends Authenticatable implements MustVerifyEmail
@@ -60,6 +61,14 @@ class Customer extends Authenticatable implements MustVerifyEmail
             'is_active' => 'boolean',
             'deleted_at' => 'datetime',
         ];
+    }
+
+    /**
+     * Mengirimkan surel verifikasi akun berbahasa Indonesia via SMTP.
+     */
+    public function sendEmailVerificationNotification(): void
+    {
+        $this->notify(new VerifyCustomerEmailNotification);
     }
 
     public function isActive(): bool
