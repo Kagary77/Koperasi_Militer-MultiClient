@@ -17,6 +17,7 @@ use App\Modules\Ordering\Notifications\OrderStatusChangedNotification;
 use App\Modules\Payments\Events\PaymentSettled;
 use App\Services\Shared\AuditLogger;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 /**
  * ============================================================================
@@ -26,8 +27,8 @@ use Illuminate\Support\Facades\DB;
  *   1. Memverifikasi header `x-callback-token` Xendit dan memvalidasi nominal
  *      tagihan atas payload webhook `qr.payment`.
  *   2. Menjamin idempotensi ketat melalui `payment_events.provider_event_id`
- *      agar pengiriman ulang webhook Xendit maupun sinkronisasi API lokal
- *      tidak pernah memproses pelunasan dua kali.
+ *      khusus event terverifikasi (`signature_valid = true`), sekaligus mencegah
+ *      serangan Event ID Poisoning dari permintaan bertoken tidak valid.
  *   3. Menyelesaikan Pesanan Online (status `paid` + notifikasi Email & DB)
  *      dan Transaksi POS QRIS (pemotongan stok atomik + status `paid`, atau
  *      `voided` untuk SOP refund manual apabila stok habis).
@@ -91,9 +92,12 @@ final class PaymentWebhookService
 
         // 1. Verifikasi header resmi x-callback-token Xendit (override koperasi atau default .env)
         if (! $this->verifier->verify($callbackToken, $payment->koperasi)) {
+            // Gunakan prefix `rejected:` agar percobaan bertoken palsu tidak mencemari kunci idempotensi event sah
+            $rejectedEventId = substr('rejected:'.$parsed['provider_event_id'].':'.Str::lower(Str::random(8)), 0, 150);
+
             $this->recordEventIfNotExists(
                 payment: $payment,
-                providerEventId: $parsed['provider_event_id'],
+                providerEventId: $rejectedEventId,
                 eventType: $parsed['event_type'],
                 payload: $payload,
                 signatureValid: false,
@@ -119,8 +123,8 @@ final class PaymentWebhookService
             ];
         }
 
-        // 2. Cek idempotensi cepat sebelum masuk transaksi DB
-        if (PaymentEvent::query()->where('provider_event_id', $parsed['provider_event_id'])->exists()) {
+        // 2. Cek idempotensi cepat hanya pada event yang sudah terverifikasi (`signature_valid = true`)
+        if ($this->verifiedEventExists($parsed['provider_event_id'])) {
             return [
                 'http_status' => 200,
                 'code' => 'duplicate_ignored',
@@ -165,7 +169,7 @@ final class PaymentWebhookService
                 ->findOrFail($payment->id);
 
             // Re-check idempotensi di dalam transaksi untuk mencegah race condition webhook paralel
-            if (PaymentEvent::query()->where('provider_event_id', $parsed['provider_event_id'])->exists()) {
+            if ($this->verifiedEventExists($parsed['provider_event_id'])) {
                 return [
                     'http_status' => 200,
                     'code' => 'duplicate_ignored',
@@ -218,7 +222,7 @@ final class PaymentWebhookService
                 ->lockForUpdate()
                 ->findOrFail($payment->id);
 
-            if (PaymentEvent::query()->where('provider_event_id', $providerEventId)->exists()) {
+            if ($this->verifiedEventExists($providerEventId)) {
                 return [
                     'http_status' => 200,
                     'code' => 'duplicate_ignored',
@@ -662,6 +666,17 @@ final class PaymentWebhookService
                 );
             }
         }
+    }
+
+    /**
+     * Memeriksa apakah event Xendit terverifikasi sudah pernah dicatat pada `payment_events`.
+     */
+    private function verifiedEventExists(string $providerEventId): bool
+    {
+        return PaymentEvent::query()
+            ->where('provider_event_id', $providerEventId)
+            ->where('signature_valid', true)
+            ->exists();
     }
 
     /**
