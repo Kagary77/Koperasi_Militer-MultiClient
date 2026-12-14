@@ -2,28 +2,28 @@
 
 /**
  * ============================================================================
- * RUTE KERANJANG, CHECKOUT, & PESANAN PORTAL PELANGGAN (Modul Ordering)
+ * RUTE KERANJANG, CHECKOUT, PESANAN, & PENGADUAN PELANGGAN (Modul Ordering)
  * ============================================================================
  * Fungsi:
- *   Mendefinisikan seluruh rute transaksi pelanggan yang terproteksi penuh oleh
- *   guard `customer` dan kewajiban verifikasi surel (`customer.auth`, `customer.verified`):
+ *   Mendefinisikan seluruh rute transaksi & layanan purnajual pelanggan yang
+ *   terproteksi penuh oleh guard `customer` + verifikasi surel:
  *   1. `/k/{koperasi:slug}/keranjang`      -> Keranjang belanja per koperasi (Tahap P2).
  *   2. `/k/{koperasi:slug}/checkout`       -> Konfirmasi & pembuatan pesanan (Tahap P3).
  *   3. `/pelanggan/pesanan`                -> Riwayat seluruh pesanan pelanggan (Tahap P3).
  *   4. `/pelanggan/pesanan/{orderNumber}`  -> Detail pesanan & pembayaran QRIS Xendit (Tahap P3).
+ *   5. `/pelanggan/pengaduan`              -> Pengajuan & pelacakan pengaduan (Tahap P4).
  *
  * Korelasi:
  *   - Dimuat otomatis oleh `OrderingServiceProvider` melalui `PortalRoutes::customer()`
  *     dengan prefix nama rute otomatis `customer.`.
- *   - Rute `customer.orders.index` otomatis muncul pada menu navigasi "Pesanan Saya"
- *     di `resources/views/components/layouts/customer.blade.php`.
- *   - Rute `customer.checkout.show` otomatis mengaktifkan tombol checkout pada `ordering::cart-view`.
+ *   - Seluruh rute ini terhubung langsung ke navigasi `components/layouts/customer.blade.php`.
  * ============================================================================
  */
 
 use App\Models\Customer;
 use App\Models\Koperasi;
 use App\Models\Order;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
 
@@ -68,4 +68,11 @@ Route::middleware(['customer.auth', 'customer.verified'])->group(function (): vo
             'order' => $order,
         ]);
     })->name('orders.show');
+
+    // 5. Halaman Pengaduan & Layanan Pelanggan (UC-11)
+    Route::get('/pelanggan/pengaduan', function (Request $request) {
+        return view('ordering::customer.complaints', [
+            'initialOrderNumber' => trim((string) $request->query('order', '')),
+        ]);
+    })->name('complaints.index');
 });
