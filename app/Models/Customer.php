@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Notifications\ResetCustomerPasswordNotification;
 use App\Notifications\VerifyCustomerEmailNotification;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -20,9 +21,10 @@ use Illuminate\Notifications\Notifiable;
  *
  * Korelasi:
  *   - Tabel DB   : `customers` (Migrasi 1).
- *   - Guard Auth : `customer` pada config/auth.php.
- *   - Notifikasi : Mengirim `VerifyCustomerEmailNotification`, `OrderStatusChangedNotification`,
- *                  `ComplaintRespondedNotification`, dan `CartItemRemovedNotification`.
+ *   - Guard Auth : `customer` & password broker `customers` pada config/auth.php.
+ *   - Notifikasi : Mengirim `VerifyCustomerEmailNotification`, `ResetCustomerPasswordNotification`,
+ *                  `OrderStatusChangedNotification`, `ComplaintRespondedNotification`,
+ *                  dan `CartItemRemovedNotification`.
  * ============================================================================
  */
 class Customer extends Authenticatable implements MustVerifyEmail
@@ -69,6 +71,14 @@ class Customer extends Authenticatable implements MustVerifyEmail
     public function sendEmailVerificationNotification(): void
     {
         $this->notify(new VerifyCustomerEmailNotification);
+    }
+
+    /**
+     * Mengirimkan surel atur ulang kata sandi khusus Portal Pelanggan via SMTP.
+     */
+    public function sendPasswordResetNotification($token): void
+    {
+        $this->notify(new ResetCustomerPasswordNotification((string) $token));
     }
 
     public function isActive(): bool

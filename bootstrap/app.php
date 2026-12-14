@@ -6,18 +6,22 @@
  * ============================================================================
  * Fungsi:
  *   Mengonfigurasi routing multi-portal (Pelanggan, Koperasi, Pusat), alias
- *   middleware keamanan (role, koperasi, mfa), serta pengecualian CSRF khusus
+ *   middleware keamanan internal & pelanggan, serta pengecualian CSRF khusus
  *   endpoint webhook server-to-server dari Xendit.
  *
  * Korelasi:
  *   - Rute portal dimuat via App\Support\Routing\PortalRoutes.
- *   - Endpoint `webhooks/xendit` didaftarkan pada app/Modules/Payments/routes/web.php
- *     dan diamankan dengan verifikasi header `x-callback-token` di XenditWebhookController.
+ *   - Middleware internal  : `role`, `koperasi`, `mfa` (guard `web`).
+ *   - Middleware pelanggan : `customer.auth`, `customer.verified`, `customer.guest` (guard `customer`).
+ *   - Endpoint `webhooks/xendit` diamankan dengan header `x-callback-token` di XenditWebhookController.
  * ============================================================================
  */
 
+use App\Http\Middleware\EnsureCustomerAuthenticated;
+use App\Http\Middleware\EnsureCustomerEmailVerified;
 use App\Http\Middleware\EnsureMfaEnabled;
 use App\Http\Middleware\EnsureUserHasRole;
+use App\Http\Middleware\RedirectIfCustomerAuthenticated;
 use App\Http\Middleware\SetKoperasiContext;
 use App\Support\Routing\PortalRoutes;
 use Illuminate\Foundation\Application;
@@ -37,11 +41,16 @@ return Application::configure(basePath: dirname(__DIR__))
         },
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        // Alias middleware otorisasi peran, konteks tenant koperasi, dan kewajiban MFA
         $middleware->alias([
+            // Middleware Portal Internal (Super Admin Pusat, Admin Koperasi, Kasir)
             'role' => EnsureUserHasRole::class,
             'koperasi' => SetKoperasiContext::class,
             'mfa' => EnsureMfaEnabled::class,
+
+            // Middleware Portal Pelanggan / Anggota (guard: customer)
+            'customer.auth' => EnsureCustomerAuthenticated::class,
+            'customer.verified' => EnsureCustomerEmailVerified::class,
+            'customer.guest' => RedirectIfCustomerAuthenticated::class,
         ]);
 
         // Webhook Xendit adalah permintaan server-to-server tanpa sesi browser (diverifikasi x-callback-token)
