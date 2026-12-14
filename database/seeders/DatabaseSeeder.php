@@ -14,9 +14,5 @@ class DatabaseSeeder extends Seeder
             MasterCategorySeeder::class,
             SuperAdminSeeder::class,
         ]);
-
-        if (app()->environment(['local', 'testing'])) {
-            $this->call(DemoKoperasiSeeder::class);
-        }
     }
 }
