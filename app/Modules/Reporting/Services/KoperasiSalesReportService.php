@@ -10,6 +10,33 @@ use App\Models\SaleItem;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
 
+/**
+ * ============================================================================
+ * LAYANAN AGREGASI LAPORAN PENJUALAN KOPERASI (Modul Reporting — UC-16)
+ * ============================================================================
+ * Fungsi:
+ *   Sumber kebenaran tunggal untuk perhitungan omzet, transaksi sah, HPP &
+ *   laba kotor POS, rincian PPN/biaya online, 10 produk terlaris, dan daftar
+ *   transaksi gabungan (POS + Online) pada rentang tanggal WIB tertentu.
+ *
+ * Aturan Bisnis Penting (Untuk Penjelasan Demo):
+ *   1. Konversi Zona Waktu: Filter tanggal input berbasis WIB (`Asia/Jakarta`)
+ *      dikonversi ke batas UTC (`startOfDay()->utc()` s.d. `endOfDay()->utc()`)
+ *      agar akurat terhadap kolom `created_at` UTC di MariaDB.
+ *   2. Status Sah:
+ *      - POS    : `paid`, `void_requested` (transaksi `open`, `cancelled`, `voided`,
+ *                 `refunded` otomatis dikecualikan dari omzet).
+ *      - Online : `paid`, `processing`, `ready`, `completed` (transaksi `pending_payment`
+ *                 dan `cancelled` dikecualikan).
+ *   3. Akurasi HPP POS: Dihitung dari `sale_items.cost_snapshot * quantity`
+ *      sehingga perubahan harga beli produk di masa depan tidak merusak laporan historis.
+ *
+ * Korelasi:
+ *   - Tabel DB : `sales`, `sale_items`, `orders`, `order_items`, `users`, `customers`.
+ *   - Konsumen : `reporting::sales-report`, `KoperasiReportExportController`,
+ *                `KoperasiDashboardController`, dan `DailyReportSnapshotService`.
+ * ============================================================================
+ */
 final class KoperasiSalesReportService
 {
     /** @var list<string> */
@@ -31,7 +58,9 @@ final class KoperasiSalesReportService
      *         pos_cogs: int,
      *         pos_gross_profit: int,
      *         online_sales: int,
-     *         online_transactions: int
+     *         online_transactions: int,
+     *         online_tax: int,
+     *         online_fee: int
      *     },
      *     top_products: list<array{product_name: string, quantity: int, revenue: int}>,
      *     transactions: list<array{
@@ -54,6 +83,7 @@ final class KoperasiSalesReportService
         $tz = (string) config('app.display_timezone', 'Asia/Jakarta');
         $channel = in_array($channel, ['all', 'pos', 'online'], true) ? $channel : 'all';
 
+        // Konversi rentang harian WIB menjadi jendela waktu UTC untuk query index `created_at`
         $startUtc = Carbon::createFromFormat('Y-m-d', $startDate, $tz)->startOfDay()->utc();
         $endUtc = Carbon::createFromFormat('Y-m-d', $endDate, $tz)->endOfDay()->utc();
 
@@ -90,6 +120,7 @@ final class KoperasiSalesReportService
         $productTotals = [];
         $transactions = [];
 
+        // 1. Agregasi transaksi POS (omzet, HPP dari cost_snapshot, & produk terlaris)
         foreach ($sales as $sale) {
             foreach ($sale->items as $item) {
                 /** @var SaleItem $item */
@@ -98,8 +129,8 @@ final class KoperasiSalesReportService
             }
 
             $transactions[] = [
-                'timestamp' => $sale->created_at->getTimestamp(),
-                'date' => $sale->created_at->setTimezone($tz)->format('Y-m-d H:i'),
+                'timestamp' => $sale->created_at?->getTimestamp() ?? 0,
+                'date' => $sale->created_at?->setTimezone($tz)->format('Y-m-d H:i') ?? '-',
                 'reference' => (string) $sale->invoice_number,
                 'channel' => 'POS',
                 'payment_method' => strtoupper((string) $sale->payment_method),
@@ -109,8 +140,11 @@ final class KoperasiSalesReportService
             ];
         }
 
+        // 2. Agregasi pesanan Online (omzet, PPN nasional, biaya layanan, & produk terlaris)
         $onlineSales = (int) $orders->sum('total_amount');
         $onlineTransactions = $orders->count();
+        $onlineTax = (int) $orders->sum('total_tax');
+        $onlineFee = (int) $orders->sum('total_fee');
 
         foreach ($orders as $order) {
             foreach ($order->items as $item) {
@@ -119,8 +153,8 @@ final class KoperasiSalesReportService
             }
 
             $transactions[] = [
-                'timestamp' => $order->created_at->getTimestamp(),
-                'date' => $order->created_at->setTimezone($tz)->format('Y-m-d H:i'),
+                'timestamp' => $order->created_at?->getTimestamp() ?? 0,
+                'date' => $order->created_at?->setTimezone($tz)->format('Y-m-d H:i') ?? '-',
                 'reference' => (string) $order->order_number,
                 'channel' => 'ONLINE',
                 'payment_method' => 'QRIS',
@@ -130,6 +164,7 @@ final class KoperasiSalesReportService
             ];
         }
 
+        // Urutkan transaksi gabungan terbaru -> terlama, lalu hapus kunci pembantu `timestamp`
         usort($transactions, fn (array $a, array $b): int => $b['timestamp'] <=> $a['timestamp']);
         $cleanTransactions = array_map(function (array $row): array {
             unset($row['timestamp']);
@@ -137,6 +172,7 @@ final class KoperasiSalesReportService
             return $row;
         }, $transactions);
 
+        // Urutkan produk terlaris berdasarkan total pendapatan tertinggi (Top 10)
         usort($productTotals, fn (array $a, array $b): int => $b['revenue'] <=> $a['revenue']);
 
         return [
@@ -154,6 +190,8 @@ final class KoperasiSalesReportService
                 'pos_gross_profit' => $posSales - $posCogs,
                 'online_sales' => $onlineSales,
                 'online_transactions' => $onlineTransactions,
+                'online_tax' => $onlineTax,
+                'online_fee' => $onlineFee,
             ],
             'top_products' => array_slice(array_values($productTotals), 0, 10),
             'transactions' => $cleanTransactions,
@@ -161,6 +199,8 @@ final class KoperasiSalesReportService
     }
 
     /**
+     * Mengakumulasi jumlah terjual & pendapatan per nama produk (gabungan POS & Online).
+     *
      * @param  array<string, array{product_name: string, quantity: int, revenue: int}>  $bucket
      */
     private function accumulateProduct(array &$bucket, string $name, int $qty, int $revenue): void

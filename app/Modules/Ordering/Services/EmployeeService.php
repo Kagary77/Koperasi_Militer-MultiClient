@@ -10,20 +10,47 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 
+/**
+ * ============================================================================
+ * LAYANAN MANAJEMEN KARYAWAN KOPERASI (Modul Ordering — UC-22)
+ * ============================================================================
+ * Fungsi:
+ *   Mengelola siklus hidup akun staf internal pada satu unit koperasi
+ *   (peran `admin_koperasi` dan `kasir`):
+ *   1. Pembuatan akun karyawan baru yang langsung terikat pada `koperasi_id`.
+ *   2. Pembaruan profil, peran, dan kata sandi (opsional) dengan proteksi agar
+ *      unit koperasi tidak pernah kehilangan Admin Koperasi aktif terakhir.
+ *   3. Aktivasi & penonaktifan akun karyawan. Saat dinonaktifkan, `remember_token`
+ *      langsung dirotasi dan middleware `SetKoperasiContext` otomatis memutus
+ *      sesi aktif karyawan tersebut pada permintaan berikutnya.
+ *
+ * Korelasi:
+ *   - Tabel DB       : `users`, `audit_logs`.
+ *   - Middleware     : `App\Http\Middleware\SetKoperasiContext` (auto-logout staf nonaktif).
+ *   - Konsumen UI    : Komponen Livewire `ordering::employee-manager`.
+ *   - Keamanan       : Seluruh perubahan kritis dijalankan dalam `DB::transaction`
+ *                      dengan `lockForUpdate()` dan dicatat lengkap ke `AuditLogger`.
+ * ============================================================================
+ */
 final class EmployeeService
 {
+    /** @var list<string> */
     public const ALLOWED_ROLES = ['admin_koperasi', 'kasir'];
 
-    public function __construct(private AuditLogger $audit) {}
+    public function __construct(
+        private AuditLogger $audit,
+    ) {}
 
     /**
+     * Membuat akun karyawan baru (`admin_koperasi` atau `kasir`) pada koperasi terkait.
+     *
      * @param  array{name: string, email: string, role: string, password: string}  $data
      */
-    public function create(Koperasi $koperasi, array $data): User
+    public function create(Koperasi $koperasi, array $data, ?User $actor = null): User
     {
         $this->assertValidRole($data['role']);
 
-        return DB::transaction(function () use ($koperasi, $data): User {
+        return DB::transaction(function () use ($koperasi, $data, $actor): User {
             $employee = new User;
             $employee->forceFill([
                 'koperasi_id' => $koperasi->id,
@@ -41,7 +68,8 @@ final class EmployeeService
                 modelId: $employee->id,
                 oldValues: null,
                 newValues: $employee->only(['name', 'email', 'role', 'is_active']),
-                koperasiId: $koperasi->id,
+                koperasiId: (int) $koperasi->id,
+                userId: $actor?->id,
             );
 
             return $employee;
@@ -49,6 +77,8 @@ final class EmployeeService
     }
 
     /**
+     * Memperbarui data, peran, dan (opsional) kata sandi karyawan secara atomik.
+     *
      * @param  array{name: string, email: string, role: string, password?: string|null}  $data
      */
     public function update(Koperasi $koperasi, User $employee, array $data, User $actor): User
@@ -56,16 +86,22 @@ final class EmployeeService
         $this->assertOwnedByKoperasi($koperasi, $employee);
         $this->assertValidRole($data['role']);
 
-        if (
-            $employee->role === 'admin_koperasi'
-            && $data['role'] !== 'admin_koperasi'
-            && $this->activeAdminCount($koperasi->id) <= 1
-        ) {
-            throw new DomainException('Tidak dapat mengubah peran Admin Koperasi aktif terakhir.');
-        }
+        return DB::transaction(function () use ($koperasi, $employee, $data, $actor): User {
+            // Kunci baris karyawan + cek jumlah Admin aktif di dalam transaksi (cegah race condition)
+            $locked = User::query()
+                ->where('koperasi_id', $koperasi->id)
+                ->lockForUpdate()
+                ->findOrFail($employee->id);
 
-        return DB::transaction(function () use ($koperasi, $employee, $data): User {
-            $before = $employee->only(['name', 'email', 'role', 'is_active']);
+            if (
+                $locked->role === 'admin_koperasi'
+                && $data['role'] !== 'admin_koperasi'
+                && $this->lockedActiveAdminCount((int) $koperasi->id) <= 1
+            ) {
+                throw new DomainException('Tidak dapat mengubah peran Admin Koperasi aktif terakhir.');
+            }
+
+            $before = $locked->only(['name', 'email', 'role', 'is_active']);
 
             $attributes = [
                 'name' => trim($data['name']),
@@ -77,21 +113,25 @@ final class EmployeeService
                 $attributes['password'] = Hash::make((string) $data['password']);
             }
 
-            $employee->forceFill($attributes)->save();
+            $locked->forceFill($attributes)->save();
 
             $this->audit->record(
                 action: 'employee_updated',
                 modelType: User::class,
-                modelId: $employee->id,
+                modelId: $locked->id,
                 oldValues: $before,
-                newValues: $employee->only(['name', 'email', 'role', 'is_active']),
-                koperasiId: $koperasi->id,
+                newValues: $locked->only(['name', 'email', 'role', 'is_active']),
+                koperasiId: (int) $koperasi->id,
+                userId: (int) $actor->id,
             );
 
-            return $employee;
+            return $locked;
         });
     }
 
+    /**
+     * Mengaktifkan atau menonaktifkan akun karyawan dengan proteksi anti-lockout admin terakhir.
+     */
     public function setActive(Koperasi $koperasi, User $employee, bool $active, User $actor): User
     {
         $this->assertOwnedByKoperasi($koperasi, $employee);
@@ -100,35 +140,41 @@ final class EmployeeService
             throw new DomainException('Anda tidak dapat menonaktifkan akun Anda sendiri.');
         }
 
-        if (
-            ! $active
-            && $employee->role === 'admin_koperasi'
-            && $this->activeAdminCount($koperasi->id) <= 1
-        ) {
-            throw new DomainException('Tidak dapat menonaktifkan Admin Koperasi aktif terakhir.');
-        }
+        return DB::transaction(function () use ($koperasi, $employee, $active, $actor): User {
+            $locked = User::query()
+                ->where('koperasi_id', $koperasi->id)
+                ->lockForUpdate()
+                ->findOrFail($employee->id);
 
-        return DB::transaction(function () use ($koperasi, $employee, $active): User {
-            $before = ['is_active' => $employee->is_active];
+            if (
+                ! $active
+                && $locked->role === 'admin_koperasi'
+                && $this->lockedActiveAdminCount((int) $koperasi->id) <= 1
+            ) {
+                throw new DomainException('Tidak dapat menonaktifkan Admin Koperasi aktif terakhir.');
+            }
 
+            $before = ['is_active' => $locked->is_active];
             $attributes = ['is_active' => $active];
 
+            // Rotasi remember_token membatalkan cookie "Ingat Saya" agar staf nonaktif tidak dapat masuk kembali
             if (! $active) {
                 $attributes['remember_token'] = Str::random(60);
             }
 
-            $employee->forceFill($attributes)->save();
+            $locked->forceFill($attributes)->save();
 
             $this->audit->record(
                 action: $active ? 'employee_activated' : 'employee_deactivated',
                 modelType: User::class,
-                modelId: $employee->id,
+                modelId: $locked->id,
                 oldValues: $before,
                 newValues: ['is_active' => $active],
-                koperasiId: $koperasi->id,
+                koperasiId: (int) $koperasi->id,
+                userId: (int) $actor->id,
             );
 
-            return $employee;
+            return $locked;
         });
     }
 
@@ -149,12 +195,16 @@ final class EmployeeService
         }
     }
 
-    private function activeAdminCount(int $koperasiId): int
+    /**
+     * Menghitung jumlah Admin Koperasi aktif dengan row lock agar dua aksi paralel tidak menghapus admin terakhir.
+     */
+    private function lockedActiveAdminCount(int $koperasiId): int
     {
         return User::query()
             ->where('koperasi_id', $koperasiId)
             ->where('role', 'admin_koperasi')
             ->where('is_active', true)
+            ->lockForUpdate()
             ->count();
     }
 }

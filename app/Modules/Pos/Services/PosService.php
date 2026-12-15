@@ -16,6 +16,35 @@ use App\Services\Shared\AuditLogger;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
+/**
+ * ============================================================================
+ * LAYANAN TRANSAKSI CHECKOUT POINT OF SALE (Modul Pos — UC-14)
+ * ============================================================================
+ * Fungsi:
+ *   Memproses penjualan langsung di loket kasir koperasi melalui 2 jalur:
+ *   1. Jalur TUNAI (`payment_method = 'cash'`):
+ *      - Mengunci baris shift & baris produk secara urut ID (`ksort` + `orderBy('id')`
+ *        + `lockForUpdate()`) untuk mencegah overselling maupun deadlock.
+ *      - Langsung memotong stok (`type = 'out_pos'`), membekukan snapshot harga
+ *        jual & HPP (`price_snapshot`, `cost_snapshot`), mencatat kembalian, dan
+ *        menandai status `paid`.
+ *      - Jika stok menjadi 0, langsung memanggil `CartInvalidationService` agar
+ *        keranjang online pelanggan terdampak dibersihkan & dikirimi notifikasi Email.
+ *   2. Jalur QRIS XENDIT (`payment_method = 'qris'` — Alur 2-Fase):
+ *      - Membuat catatan `Sale` berstatus `open` dan `SaleItem` TANPA menahan
+ *        atau memotong stok terlebih dahulu.
+ *      - Pembuatan QRIS Xendit dilakukan oleh `PaymentService::initiateForSale()`
+ *        DI LUAR transaksi DB; pemotongan stok atomik terjadi pada `PaymentWebhookService`
+ *        saat Xendit mengonfirmasi pembayaran (`SUCCEEDED`).
+ *
+ * Korelasi:
+ *   - Tabel DB        : `cashier_shifts`, `products`, `sales`, `sale_items`,
+ *                       `stock_mutations`, `audit_logs`.
+ *   - Layanan terkait : `CashierShiftService`, `CartInvalidationService`,
+ *                       `PaymentService`, `PaymentWebhookService`.
+ *   - Konsumen UI     : Komponen Livewire `pos::terminal`.
+ * ============================================================================
+ */
 final class PosService
 {
     public function __construct(
@@ -27,7 +56,7 @@ final class PosService
     /**
      * Memproses transaksi POS langsung (UC-14 langkah 4-5).
      *
-     * @param  array<int, int>  $items  Map [product_id => quantity]
+     * @param  array<int, int>  $items  Peta [product_id => quantity]
      *
      * @throws PosException
      */
@@ -42,7 +71,7 @@ final class PosService
             throw PosException::invalidPaymentMethod();
         }
 
-        // Normalisasi & urutkan berdasarkan product_id untuk mencegah deadlock saat row locking.
+        // Normalisasi & urutkan berdasarkan product_id (ksort) agar urutan row locking selalu deterministik (anti-deadlock)
         $normalized = [];
         foreach ($items as $productId => $qty) {
             $id = (int) $productId;
@@ -58,12 +87,23 @@ final class PosService
 
         ksort($normalized);
 
-        $shift = $this->shifts->activeShift($koperasi, $cashier);
-        if (! $shift instanceof CashierShift) {
+        $activeShift = $this->shifts->activeShift($koperasi, $cashier);
+        if (! $activeShift instanceof CashierShift) {
             throw PosException::shiftNotOpen();
         }
 
-        return DB::transaction(function () use ($koperasi, $cashier, $shift, $normalized, $paymentMethod, $amountPaid): Sale {
+        return DB::transaction(function () use ($koperasi, $cashier, $activeShift, $normalized, $paymentMethod, $amountPaid): Sale {
+            // Verifikasi ulang & kunci baris shift di dalam transaksi (cegah transaksi masuk tepat saat shift ditutup)
+            $shift = CashierShift::query()
+                ->withoutGlobalScope('koperasi')
+                ->where('koperasi_id', $koperasi->id)
+                ->lockForUpdate()
+                ->find($activeShift->id);
+
+            if (! $shift instanceof CashierShift || ! $shift->isOpen()) {
+                throw PosException::shiftNotOpen();
+            }
+
             $productIds = array_keys($normalized);
 
             $query = Product::query()
@@ -72,7 +112,7 @@ final class PosService
                 ->whereIn('id', $productIds)
                 ->orderBy('id');
 
-            // Jalur Tunai langsung mengunci baris stok; Jalur QRIS tidak menahan/memotong stok dahulu.
+            // Jalur Tunai langsung mengunci baris stok; Jalur QRIS memotong stok saat settlement Xendit (UC-09)
             if ($paymentMethod === 'cash') {
                 $query->lockForUpdate();
             }
@@ -91,7 +131,7 @@ final class PosService
                 }
 
                 if ((int) $product->stock < $qty) {
-                    throw PosException::insufficientStock($product->name, (int) $product->stock);
+                    throw PosException::insufficientStock((string) $product->name, (int) $product->stock);
                 }
 
                 $subtotal = (int) $product->price * $qty;
@@ -112,7 +152,7 @@ final class PosService
                 $status = 'paid';
                 $recordedAmountPaid = $amountPaid;
             } else {
-                // Jalur QRIS: status open, stok dipotong saat webhook settlement (UC-09).
+                // Jalur QRIS: status awal `open` menunggu konfirmasi webhook / sinkronisasi Xendit
                 $changeAmount = 0;
                 $status = 'open';
                 $recordedAmountPaid = 0;
@@ -123,7 +163,7 @@ final class PosService
                 'koperasi_id' => $koperasi->id,
                 'shift_id' => $shift->id,
                 'user_id' => $cashier->id,
-                'invoice_number' => $this->generateInvoiceNumber($koperasi->id),
+                'invoice_number' => $this->generateInvoiceNumber((int) $koperasi->id),
                 'total_amount' => $totalAmount,
                 'payment_method' => $paymentMethod,
                 'amount_paid' => $recordedAmountPaid,
@@ -136,6 +176,7 @@ final class PosService
                 $product = $line['product'];
                 $qty = (int) $line['quantity'];
 
+                // Snapshot nama, harga jual, dan HPP (`cost_snapshot`) dibekukan demi akurasi laporan laba kotor
                 $saleItem = new SaleItem;
                 $saleItem->forceFill([
                     'koperasi_id' => $koperasi->id,
@@ -164,6 +205,7 @@ final class PosService
                         'created_at' => now(),
                     ])->save();
 
+                    // Jika pembelian tunai menghabiskan stok, bersihkan keranjang online pelanggan terkait
                     if ($newStock === 0) {
                         $this->cartInvalidation->invalidateForProduct($product, 'stok produk habis');
                     }
@@ -191,6 +233,9 @@ final class PosService
         }, attempts: 3);
     }
 
+    /**
+     * Membangkitkan nomor invoice POS unik per unit koperasi.
+     */
     private function generateInvoiceNumber(int $koperasiId): string
     {
         return 'POS-'.$koperasiId.'-'.now()->format('ymd').'-'.strtoupper(Str::random(6));
