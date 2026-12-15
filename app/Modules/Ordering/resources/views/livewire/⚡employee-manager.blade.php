@@ -1,5 +1,24 @@
 <?php
 
+/**
+ * ============================================================================
+ * KOMPONEN LIVEWIRE: MANAJEMEN KARYAWAN KOPERASI (`ordering::employee-manager`)
+ * ============================================================================
+ * Fungsi:
+ *   Antarmuka khusus Admin Koperasi untuk:
+ *   1. Menambahkan akun baru Kasir atau Admin Koperasi pada unitnya sendiri.
+ *   2. Mengubah nama, alamat surel, peran, atau mereset kata sandi karyawan.
+ *   3. Mengaktifkan atau menonaktifkan akun karyawan dengan konfirmasi aman.
+ *
+ * Korelasi:
+ *   - Layanan domain : `App\Modules\Ordering\Services\EmployeeService`
+ *   - Keamanan       : Otorisasi ulang Admin Koperasi aktif + pemulihan
+ *                      `KoperasiContext` pada `booted()` di setiap siklus Livewire.
+ *   - Efek langsung  : Karyawan yang dinonaktifkan otomatis di-logout oleh
+ *                      middleware `SetKoperasiContext` pada permintaan berikutnya.
+ * ============================================================================
+ */
+
 use App\Models\Koperasi;
 use App\Models\User;
 use App\Modules\Ordering\Services\EmployeeService;
@@ -31,6 +50,9 @@ new class extends Component
         $this->koperasiId = $koperasiId;
     }
 
+    /**
+     * Penjaga otorisasi & pemulihan KoperasiContext di setiap permintaan Livewire AJAX.
+     */
     public function booted(): void
     {
         $user = Auth::guard('web')->user();
@@ -45,7 +67,11 @@ new class extends Component
         app(KoperasiContext::class)->set(Koperasi::query()->findOrFail($this->koperasiId));
     }
 
-    /** @return Collection<int, User> */
+    /**
+     * Daftar staf (Admin Koperasi & Kasir) khusus milik koperasi aktif.
+     *
+     * @return Collection<int, User>
+     */
     #[Computed]
     public function employees(): Collection
     {
@@ -61,6 +87,9 @@ new class extends Component
             ->get();
     }
 
+    /**
+     * Memvalidasi formulir lalu membuat atau memperbarui akun karyawan melalui EmployeeService.
+     */
     public function save(): void
     {
         $rules = [
@@ -93,7 +122,7 @@ new class extends Component
 
         try {
             if ($this->editingId === null) {
-                $service->create($koperasi, $data);
+                $service->create($koperasi, $data, $actor);
                 session()->flash('status', 'Akun karyawan berhasil dibuat.');
             } else {
                 $employee = User::query()
@@ -113,6 +142,9 @@ new class extends Component
         $this->resetForm();
     }
 
+    /**
+     * Memuat data karyawan terpilih ke formulir edit (kolom sandi dikosongkan demi keamanan).
+     */
     public function edit(int $employeeId): void
     {
         $employee = User::query()
@@ -128,6 +160,9 @@ new class extends Component
         $this->resetValidation();
     }
 
+    /**
+     * Mengaktifkan atau menonaktifkan akun karyawan terpilih.
+     */
     public function toggleActive(int $employeeId): void
     {
         $employee = User::query()
@@ -180,6 +215,7 @@ new class extends Component
         </div>
     @enderror
 
+    {{-- Formulir Tambah / Ubah Akun Karyawan --}}
     <section class="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
         <h2 class="text-base font-bold">{{ $editingId ? 'Ubah Data Karyawan' : 'Tambah Karyawan Baru' }}</h2>
 
@@ -226,9 +262,10 @@ new class extends Component
         </form>
     </section>
 
+    {{-- Tabel Daftar Karyawan Unit Koperasi --}}
     <section class="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
         <div class="flex flex-wrap items-center justify-between gap-3">
-            <h2 class="text-base font-bold">Daftar Karyawan</h2>
+            <h2 class="text-base font-bold">Daftar Karyawan ({{ $this->employees->count() }})</h2>
             <input
                 type="search"
                 wire:model.live.debounce.300ms="search"
@@ -272,6 +309,9 @@ new class extends Component
                                         <button
                                             type="button"
                                             wire:click="toggleActive({{ $employee->id }})"
+                                            @if ($employee->is_active)
+                                                wire:confirm="Nonaktifkan akun {{ $employee->name }}? Sesi aktifnya akan segera diakhiri."
+                                            @endif
                                             class="min-h-11 rounded-lg border px-3 text-xs font-medium {{ $employee->is_active ? 'border-red-300 text-red-700 hover:bg-red-50 dark:border-red-800 dark:text-red-400' : 'border-emerald-300 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800 dark:text-emerald-400' }}"
                                         >
                                             {{ $employee->is_active ? 'Nonaktifkan' : 'Aktifkan' }}
