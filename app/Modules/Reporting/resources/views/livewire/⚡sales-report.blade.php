@@ -5,19 +5,16 @@
  * KOMPONEN LIVEWIRE: LAPORAN PENJUALAN KOPERASI (`reporting::sales-report`)
  * ============================================================================
  * Fungsi:
- *   Antarmuka pelaporan keuangan real-time khusus Admin Koperasi (`UC-16`):
- *   1. Filter rentang tanggal WIB (dengan preset cepat: Hari Ini, 7 Hari, Bulan Ini)
- *      dan filter kanal (`Semua`, `POS Saja`, `Online Saja`).
- *   2. 4 Kartu Ringkasan: Total Omzet, Penjualan POS, Laba Kotor POS (beserta HPP),
+ *   Antarmuka pelaporan keuangan minimalis khusus Admin Koperasi (`UC-16`):
+ *   1. Filter rentang tanggal WIB + preset cepat (`Hari Ini`, `7 Hari`, `Bulan Ini`)
+ *      dan kanal (`Semua`, `POS`, `Online`) beserta tombol ekspor CSV & Cetak/PDF.
+ *   2. 4 Kartu Ringkasan: Total Omzet, Penjualan POS, Laba Kotor POS (HPP),
  *      dan Penjualan Online (beserta rincian PPN & biaya layanan nasional).
- *   3. Tabel 10 Produk Terlaris dan daftar rincian transaksi gabungan.
- *   4. Tautan langsung ke ekspor CSV (Excel UTF-8 BOM) & Cetak / PDF yang selalu
- *      tersinkronisasi dengan filter aktif saat ini.
+ *   3. Tabel 10 Produk Terlaris & Rincian Transaksi gabungan.
  *
  * Korelasi:
  *   - Layanan domain : `App\Modules\Reporting\Services\KoperasiSalesReportService`.
  *   - Rute ekspor    : `koperasi.reports.export.csv` & `koperasi.reports.export.pdf`.
- *   - Keamanan       : Otorisasi khusus Admin Koperasi + pemulihan `KoperasiContext`.
  * ============================================================================
  */
 
@@ -41,6 +38,8 @@ new class extends Component
     public string $endDate = '';
 
     public string $channel = 'all';
+
+    public string $activePreset = 'month';
 
     public function mount(int $koperasiId, string $koperasiSlug): void
     {
@@ -69,13 +68,11 @@ new class extends Component
         app(KoperasiContext::class)->set(Koperasi::query()->findOrFail($this->koperasiId));
     }
 
-    /**
-     * Menerapkan rentang tanggal preset cepat berbasis zona waktu WIB.
-     */
     public function applyPreset(string $preset): void
     {
         $tz = (string) config('app.display_timezone', 'Asia/Jakarta');
         $today = now($tz);
+        $this->activePreset = $preset;
 
         if ($preset === 'today') {
             $this->startDate = $today->format('Y-m-d');
@@ -94,12 +91,14 @@ new class extends Component
 
     public function updatedStartDate(): void
     {
+        $this->activePreset = '';
         $this->normalizeDateRange();
         unset($this->report, $this->exportParams);
     }
 
     public function updatedEndDate(): void
     {
+        $this->activePreset = '';
         $this->normalizeDateRange();
         unset($this->report, $this->exportParams);
     }
@@ -113,11 +112,7 @@ new class extends Component
         unset($this->report, $this->exportParams);
     }
 
-    /**
-     * Hasil laporan penjualan lengkap dari `KoperasiSalesReportService`.
-     *
-     * @return array<string, mixed>
-     */
+    /** @return array<string, mixed> */
     #[Computed]
     public function report(): array
     {
@@ -132,11 +127,7 @@ new class extends Component
         );
     }
 
-    /**
-     * Parameter query yang dikirim ke tautan ekspor CSV & Cetak/PDF agar identik dengan filter layar.
-     *
-     * @return array{koperasi: string, start: string, end: string, channel: string}
-     */
+    /** @return array{koperasi: string, start: string, end: string, channel: string} */
     #[Computed]
     public function exportParams(): array
     {
@@ -165,9 +156,7 @@ new class extends Component
         }
     }
 
-    /**
-     * @return array{0: string, 1: string}
-     */
+    /** @return array{0: string, 1: string} */
     private function resolvedDates(): array
     {
         $tz = (string) config('app.display_timezone', 'Asia/Jakarta');
@@ -206,135 +195,129 @@ new class extends Component
 
 <div class="space-y-6">
     @error('dateRange')
-        <div class="rounded-lg bg-red-100 px-4 py-3 text-sm font-medium text-red-800 dark:bg-red-900/40 dark:text-red-300" role="alert">
+        <div class="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300" role="alert">
             {{ $message }}
         </div>
     @enderror
 
-    {{-- Filter Periode, Kanal, & Tombol Ekspor --}}
-    <section class="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-        <div class="flex flex-wrap items-end justify-between gap-4">
-            <div class="grid flex-1 grid-cols-1 gap-3 sm:grid-cols-3">
-                <x-input name="startDate" label="Tanggal Mulai (WIB)" type="date" wire:model.live="startDate" />
-                <x-input name="endDate" label="Tanggal Akhir (WIB)" type="date" wire:model.live="endDate" />
-                <div class="flex flex-col gap-1">
-                    <label for="channel" class="text-sm font-medium text-slate-700 dark:text-slate-200">Kanal Penjualan</label>
-                    <select
-                        id="channel"
-                        wire:model.live="channel"
-                        class="min-h-11 rounded-lg border border-slate-300 bg-white px-3 text-sm dark:border-slate-600 dark:bg-slate-800"
+    {{-- Bar Filter Periode, Preset Segmented, & Ekspor --}}
+    <section class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="inline-flex rounded-xl bg-canvas p-1 dark:bg-slate-950">
+                @foreach (['today' => 'Hari Ini', '7days' => '7 Hari', 'month' => 'Bulan Ini'] as $key => $label)
+                    <button
+                        type="button"
+                        wire:click="applyPreset('{{ $key }}')"
+                        @class([
+                            'min-h-9 rounded-lg px-3.5 text-xs font-semibold transition',
+                            'bg-brand-900 text-white shadow-2xs dark:bg-brand-500 dark:text-brand-950' => $activePreset === $key,
+                            'text-slate-600 hover:text-slate-900 dark:text-slate-300' => $activePreset !== $key,
+                        ])
                     >
-                        <option value="all">Semua Kanal (POS + Online)</option>
-                        <option value="pos">POS Kasir Saja</option>
-                        <option value="online">Pesanan Online Saja</option>
-                    </select>
-                </div>
+                        {{ $label }}
+                    </button>
+                @endforeach
             </div>
 
             <div class="flex flex-wrap gap-2">
                 <a
                     href="{{ route('koperasi.reports.export.csv', $this->exportParams) }}"
-                    class="inline-flex min-h-11 items-center justify-center rounded-lg border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-800 transition hover:bg-slate-100 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
+                    class="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                 >
-                    Ekspor CSV (Excel)
+                    Ekspor CSV
                 </a>
                 <a
                     href="{{ route('koperasi.reports.export.pdf', $this->exportParams) }}"
                     target="_blank"
-                    class="inline-flex min-h-11 items-center justify-center rounded-lg bg-slate-900 px-4 text-sm font-semibold text-white transition hover:bg-slate-700 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-200"
+                    class="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-brand-900 px-3.5 text-xs font-semibold text-white shadow-xs hover:bg-brand-800 dark:bg-brand-500 dark:text-brand-950"
                 >
-                    Cetak / PDF
+                    Cetak PDF ↗
                 </a>
             </div>
         </div>
 
-        <div class="mt-3 flex flex-wrap gap-2">
-            <button
-                type="button"
-                wire:click="applyPreset('today')"
-                class="min-h-11 rounded-lg border border-slate-300 px-3 text-xs font-semibold hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
-            >
-                Hari Ini
-            </button>
-            <button
-                type="button"
-                wire:click="applyPreset('7days')"
-                class="min-h-11 rounded-lg border border-slate-300 px-3 text-xs font-semibold hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
-            >
-                7 Hari Terakhir
-            </button>
-            <button
-                type="button"
-                wire:click="applyPreset('month')"
-                class="min-h-11 rounded-lg border border-slate-300 px-3 text-xs font-semibold hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
-            >
-                Bulan Ini
-            </button>
+        <div class="mt-4 grid grid-cols-1 gap-3 border-t border-slate-100 pt-4 sm:grid-cols-3 dark:border-slate-800">
+            <x-input name="startDate" label="Mulai (WIB)" type="date" wire:model.live="startDate" />
+            <x-input name="endDate" label="Akhir (WIB)" type="date" wire:model.live="endDate" />
+            <div class="flex flex-col gap-1.5">
+                <label for="channel" class="text-xs font-semibold text-slate-600 dark:text-slate-300">Kanal</label>
+                <select
+                    id="channel"
+                    wire:model.live="channel"
+                    class="min-h-11 rounded-xl border border-slate-200 bg-white px-3.5 text-sm dark:border-slate-700 dark:bg-slate-900"
+                >
+                    <option value="all">Semua Kanal</option>
+                    <option value="pos">POS Saja</option>
+                    <option value="online">Online Saja</option>
+                </select>
+            </div>
         </div>
     </section>
 
     {{-- 4 Kartu Ringkasan Keuangan --}}
-    <section class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div class="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-            <p class="text-xs font-semibold uppercase tracking-wider text-slate-500">Total Omzet</p>
-            <p class="mt-2 text-2xl font-extrabold" data-test="report-total-sales">
+    <section class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <article class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+            <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Total Omzet</p>
+            <p class="mt-2 text-2xl font-extrabold text-slate-900 tabular-nums dark:text-white" data-test="report-total-sales">
                 Rp {{ number_format((int) $summary['total_sales'], 0, ',', '.') }}
             </p>
-            <p class="mt-1 text-xs text-slate-500">{{ (int) $summary['total_transactions'] }} transaksi sah</p>
-        </div>
+            <p class="mt-1 text-xs text-slate-400 tabular-nums">{{ (int) $summary['total_transactions'] }} transaksi sah</p>
+        </article>
 
-        <div class="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-            <p class="text-xs font-semibold uppercase tracking-wider text-slate-500">Penjualan POS</p>
-            <p class="mt-2 text-2xl font-extrabold">
+        <article class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+            <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Omzet POS</p>
+            <p class="mt-2 text-2xl font-extrabold text-slate-900 tabular-nums dark:text-white">
                 Rp {{ number_format((int) $summary['pos_sales'], 0, ',', '.') }}
             </p>
-            <p class="mt-1 text-xs text-slate-500">{{ (int) $summary['pos_transactions'] }} transaksi POS</p>
-        </div>
+            <p class="mt-1 text-xs text-slate-400 tabular-nums">{{ (int) $summary['pos_transactions'] }} nota POS</p>
+        </article>
 
-        <div class="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-            <p class="text-xs font-semibold uppercase tracking-wider text-slate-500">Laba Kotor POS</p>
-            <p class="mt-2 text-2xl font-extrabold text-emerald-700 dark:text-emerald-400">
+        <article class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+            <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Laba Kotor POS</p>
+            <p class="mt-2 text-2xl font-extrabold text-emerald-600 tabular-nums dark:text-emerald-400">
                 Rp {{ number_format((int) $summary['pos_gross_profit'], 0, ',', '.') }}
             </p>
-            <p class="mt-1 text-xs text-slate-500">HPP: Rp {{ number_format((int) $summary['pos_cogs'], 0, ',', '.') }}</p>
-        </div>
+            <p class="mt-1 text-xs text-slate-400 tabular-nums">HPP Rp {{ number_format((int) $summary['pos_cogs'], 0, ',', '.') }}</p>
+        </article>
 
-        <div class="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-            <p class="text-xs font-semibold uppercase tracking-wider text-slate-500">Penjualan Online</p>
-            <p class="mt-2 text-2xl font-extrabold">
+        <article class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+            <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Omzet Online</p>
+            <p class="mt-2 text-2xl font-extrabold text-slate-900 tabular-nums dark:text-white">
                 Rp {{ number_format((int) $summary['online_sales'], 0, ',', '.') }}
             </p>
-            <p class="mt-1 text-xs text-slate-500">
-                {{ (int) $summary['online_transactions'] }} pesanan · PPN Rp {{ number_format((int) $summary['online_tax'], 0, ',', '.') }}
+            <p class="mt-1 text-xs text-slate-400 tabular-nums">
+                {{ (int) $summary['online_transactions'] }} order · PPN Rp {{ number_format((int) $summary['online_tax'], 0, ',', '.') }}
                 @if ((int) $summary['online_fee'] > 0)
-                    · Biaya Rp {{ number_format((int) $summary['online_fee'], 0, ',', '.') }}
+                    · Fee Rp {{ number_format((int) $summary['online_fee'], 0, ',', '.') }}
                 @endif
             </p>
-        </div>
+        </article>
     </section>
 
     {{-- 10 Produk Terlaris --}}
-    <section class="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-        <h2 class="text-base font-bold">10 Produk Terlaris</h2>
+    <section class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+        <h2 class="text-sm font-bold text-slate-900 dark:text-white">Produk Terlaris</h2>
         <div class="mt-3 overflow-x-auto">
-            <table class="w-full min-w-[30rem] text-left text-sm">
-                <thead class="border-b border-slate-200 text-xs uppercase text-slate-500 dark:border-slate-800">
+            <table class="w-full min-w-[30rem] text-left text-xs">
+                <thead class="border-b border-slate-100 text-[11px] uppercase tracking-wider text-slate-400 dark:border-slate-800">
                     <tr>
-                        <th class="py-2 pe-4">Produk</th>
-                        <th class="py-2 pe-4 text-right">Qty Terjual</th>
-                        <th class="py-2 text-right">Total Pendapatan</th>
+                        <th class="pb-2.5 pe-4 font-semibold">Produk</th>
+                        <th class="pb-2.5 pe-4 text-right font-semibold">Qty</th>
+                        <th class="pb-2.5 text-right font-semibold">Pendapatan</th>
                     </tr>
                 </thead>
-                <tbody class="divide-y divide-slate-200 dark:divide-slate-800">
+                <tbody class="divide-y divide-slate-100 dark:divide-slate-800/80">
                     @forelse ($topProducts as $item)
-                        <tr>
-                            <td class="py-2.5 pe-4 font-medium">{{ $item['product_name'] }}</td>
-                            <td class="py-2.5 pe-4 text-right font-semibold">{{ (int) $item['quantity'] }}</td>
-                            <td class="py-2.5 text-right font-bold">Rp {{ number_format((int) $item['revenue'], 0, ',', '.') }}</td>
+                        <tr class="transition hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                            <td class="py-3 pe-4 text-sm font-semibold text-slate-900 dark:text-white">{{ $item['product_name'] }}</td>
+                            <td class="py-3 pe-4 text-right font-bold text-slate-700 tabular-nums dark:text-slate-300">{{ (int) $item['quantity'] }}</td>
+                            <td class="py-3 text-right font-extrabold text-slate-900 tabular-nums dark:text-white">
+                                Rp {{ number_format((int) $item['revenue'], 0, ',', '.') }}
+                            </td>
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="3" class="py-6 text-center text-slate-400">Belum ada penjualan pada periode ini.</td>
+                            <td colspan="3" class="py-8 text-center text-xs text-slate-400">Belum ada penjualan pada periode ini.</td>
                         </tr>
                     @endforelse
                 </tbody>
@@ -342,44 +325,47 @@ new class extends Component
         </div>
     </section>
 
-    {{-- Rincian Transaksi Gabungan --}}
-    <section class="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-        <h2 class="text-base font-bold">Rincian Transaksi ({{ count($transactions) }})</h2>
+    {{-- Rincian Transaksi --}}
+    <section class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+        <div class="flex items-center justify-between gap-2">
+            <h2 class="text-sm font-bold text-slate-900 dark:text-white">Rincian Transaksi</h2>
+            <span class="text-xs text-slate-400 tabular-nums">{{ count($transactions) }} baris</span>
+        </div>
+
         <div class="mt-3 overflow-x-auto">
-            <table class="w-full min-w-[46rem] text-left text-sm">
-                <thead class="border-b border-slate-200 text-xs uppercase text-slate-500 dark:border-slate-800">
+            <table class="w-full min-w-[46rem] text-left text-xs">
+                <thead class="border-b border-slate-100 text-[11px] uppercase tracking-wider text-slate-400 dark:border-slate-800">
                     <tr>
-                        <th class="py-2 pe-3">Tanggal (WIB)</th>
-                        <th class="py-2 pe-3">Referensi</th>
-                        <th class="py-2 pe-3">Kanal</th>
-                        <th class="py-2 pe-3">Metode</th>
-                        <th class="py-2 pe-3">Status</th>
-                        <th class="py-2 pe-3">Kasir / Pemesan</th>
-                        <th class="py-2 text-right">Total</th>
+                        <th class="pb-2.5 pe-3 font-semibold">WIB</th>
+                        <th class="pb-2.5 pe-3 font-semibold">Referensi</th>
+                        <th class="pb-2.5 pe-3 font-semibold">Kanal</th>
+                        <th class="pb-2.5 pe-3 font-semibold">Metode</th>
+                        <th class="pb-2.5 pe-3 font-semibold">Status</th>
+                        <th class="pb-2.5 pe-3 font-semibold">Petugas / Pemesan</th>
+                        <th class="pb-2.5 text-right font-semibold">Total</th>
                     </tr>
                 </thead>
-                <tbody class="divide-y divide-slate-200 dark:divide-slate-800">
+                <tbody class="divide-y divide-slate-100 dark:divide-slate-800/80">
                     @forelse ($transactions as $row)
-                        <tr>
-                            <td class="py-2.5 pe-3 text-xs text-slate-500">{{ $row['date'] }}</td>
-                            <td class="py-2.5 pe-3 font-mono text-xs font-semibold">{{ $row['reference'] }}</td>
-                            <td class="py-2.5 pe-3">
+                        <tr class="transition hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                            <td class="py-3 pe-3 font-mono text-[11px] text-slate-400 tabular-nums">{{ $row['date'] }}</td>
+                            <td class="py-3 pe-3 font-mono font-bold text-slate-900 dark:text-white">{{ $row['reference'] }}</td>
+                            <td class="py-3 pe-3">
                                 <x-status-badge :status="$row['channel'] === 'POS' ? 'default' : 'active'">
                                     {{ $row['channel'] }}
                                 </x-status-badge>
                             </td>
-                            <td class="py-2.5 pe-3">{{ $row['payment_method'] }}</td>
-                            <td class="py-2.5 pe-3 text-xs uppercase">{{ $row['status'] }}</td>
-                            <td class="py-2.5 pe-3">{{ $row['actor_name'] }}</td>
-                            <td class="py-2.5 text-right font-bold">Rp {{ number_format((int) $row['total_amount'], 0, ',', '.') }}</td>
+                            <td class="py-3 pe-3 font-semibold text-slate-600 dark:text-slate-300">{{ $row['payment_method'] }}</td>
+                            <td class="py-3 pe-3 uppercase text-slate-500">{{ $row['status'] }}</td>
+                            <td class="py-3 pe-3 font-medium text-slate-800 dark:text-slate-200">{{ $row['actor_name'] }}</td>
+                            <td class="py-3 text-right font-extrabold text-slate-900 tabular-nums dark:text-white">
+                                Rp {{ number_format((int) $row['total_amount'], 0, ',', '.') }}
+                            </td>
                         </tr>
                     @empty
                         <tr>
                             <td colspan="7" class="py-6">
-                                <x-empty-state
-                                    title="Tidak ada transaksi pada periode ini"
-                                    description="Ubah rentang tanggal atau filter kanal untuk melihat data lainnya."
-                                />
+                                <x-empty-state title="Tidak ada transaksi" />
                             </td>
                         </tr>
                     @endforelse
