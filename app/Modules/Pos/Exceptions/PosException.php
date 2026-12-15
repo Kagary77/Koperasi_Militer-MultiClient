@@ -4,6 +4,20 @@ namespace App\Modules\Pos\Exceptions;
 
 use RuntimeException;
 
+/**
+ * ============================================================================
+ * EXCEPTION DOMAIN POINT OF SALE (Modul Pos)
+ * ============================================================================
+ * Fungsi:
+ *   Menyediakan seluruh pesan kesalahan operasional POS berbahasa Indonesia
+ *   yang terstruktur dan aman ditampilkan langsung ke layar kasir maupun Admin
+ *   Koperasi (shift, validasi stok, pembayaran tunai, dan transisi status void).
+ *
+ * Korelasi:
+ *   - Dilempar oleh : `CashierShiftService`, `PosService`, dan `PosVoidService`.
+ *   - Ditangkap oleh: Komponen Livewire `pos::terminal` & `pos::void-approvals`.
+ * ============================================================================
+ */
 final class PosException extends RuntimeException
 {
     public static function shiftAlreadyOpen(): self

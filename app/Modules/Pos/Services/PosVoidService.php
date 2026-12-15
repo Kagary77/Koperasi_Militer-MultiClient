@@ -13,12 +13,38 @@ use App\Modules\Pos\Exceptions\PosException;
 use App\Services\Shared\AuditLogger;
 use Illuminate\Support\Facades\DB;
 
+/**
+ * ============================================================================
+ * LAYANAN PERSETUJUAN VOID & SOP REFUND MANUAL POS (Modul Pos — UC-14)
+ * ============================================================================
+ * Fungsi:
+ *   Mengelola kontrol ganda (maker-checker) untuk pembatalan transaksi POS
+ *   yang sudah lunas agar kasir tidak dapat membatalkan transaksi secara sepihak:
+ *   1. `requestVoid()`  : Kasir/staf mengajukan void (`paid -> void_requested`)
+ *                         beserta alasan wajib yang tercatat pada `audit_logs`.
+ *   2. `approveVoid()`  : Admin Koperasi menyetujui void (`void_requested -> voided`)
+ *                         dan mengembalikan seluruh stok produk tepat satu kali
+ *                         (`type = 'return_pos'`, termasuk produk yang sudah soft-deleted).
+ *   3. `rejectVoid()`   : Admin Koperasi menolak void (`void_requested -> paid`);
+ *                         stok tidak berubah dan transaksi tetap dianggap sah.
+ *   4. `markRefunded()` : Admin menandai SOP Refund Luar Sistem 1x24 jam telah
+ *                         selesai (`voided -> refunded`) tanpa mengubah stok lagi.
+ *
+ * Korelasi:
+ *   - Tabel DB    : `sales`, `sale_items`, `products`, `stock_mutations`, `audit_logs`.
+ *   - Konsumen UI : `pos::terminal` (ajukan void) & `pos::void-approvals` (review admin).
+ *   - Pelaporan   : Transaksi `voided`/`refunded` otomatis dikecualikan dari
+ *                   omzet pada `KoperasiSalesReportService` & `CashierShiftService`.
+ * ============================================================================
+ */
 final class PosVoidService
 {
-    public function __construct(private AuditLogger $audit) {}
+    public function __construct(
+        private AuditLogger $audit,
+    ) {}
 
     /**
-     * Kasir mengajukan void atas transaksi POS berstatus paid (UC-14 alur 5a).
+     * Kasir mengajukan void atas transaksi POS berstatus `paid` (UC-14 alur 5a).
      *
      * @throws PosException
      */
@@ -46,6 +72,7 @@ final class PosVoidService
 
             $locked->forceFill(['status' => 'void_requested'])->save();
 
+            // Alasan pengajuan disimpan di audit_logs dan ditampilkan langsung pada panel Admin `pos::void-approvals`
             $this->audit->record(
                 action: 'pos_void_requested',
                 modelType: Sale::class,
@@ -61,7 +88,7 @@ final class PosVoidService
     }
 
     /**
-     * Admin Koperasi menyetujui void: status -> voided dan stok dikembalikan tepat satu kali (UC-14 alur 5a).
+     * Admin Koperasi menyetujui void: status -> `voided` dan stok dikembalikan tepat satu kali (UC-14 alur 5a).
      *
      * @throws PosException
      */
@@ -89,7 +116,8 @@ final class PosVoidService
                 ->orderBy('product_id')
                 ->get();
 
-            $productIds = $items->pluck('product_id')->unique()->values()->all();
+            // Kunci baris produk secara urut ID (termasuk produk soft-deleted) untuk mengembalikan stok dengan aman
+            $productIds = $items->pluck('product_id')->unique()->sort()->values()->all();
             $products = Product::withTrashed()
                 ->withoutGlobalScope('koperasi')
                 ->where('koperasi_id', $koperasi->id)
@@ -141,7 +169,7 @@ final class PosVoidService
     }
 
     /**
-     * Admin Koperasi menolak void: status kembali ke paid dan stok tidak berubah (UC-14 alur 5a).
+     * Admin Koperasi menolak void: status kembali ke `paid` dan stok tidak berubah (UC-14 alur 5a).
      *
      * @throws PosException
      */
@@ -184,8 +212,8 @@ final class PosVoidService
     }
 
     /**
-     * Penandaan administratif bahwa refund manual di luar sistem telah selesai (voided -> refunded).
-     * Stok tidak diubah lagi karena sudah dikembalikan saat approveVoid().
+     * Penandaan administratif bahwa SOP Refund Luar Sistem 1x24 jam telah selesai (`voided -> refunded`).
+     * Stok TIDAK diubah lagi karena sudah dikembalikan saat `approveVoid()` atau belum pernah dipotong (kasus QRIS stok kurang).
      *
      * @throws PosException
      */
