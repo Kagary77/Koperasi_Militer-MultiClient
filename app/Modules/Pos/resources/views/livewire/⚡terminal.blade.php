@@ -5,7 +5,7 @@
  * KOMPONEN LIVEWIRE: TERMINAL POS & SHIFT KASIR (`pos::terminal`)
  * ============================================================================
  * Fungsi:
- *   Antarmuka layar sentuh operasional kasir koperasi:
+ *   Antarmuka layar sentuh operasional kasir koperasi (Modern Tactical Minimalist):
  *   1. Buka/tutup shift kasir beserta rekap selisih kas fisik.
  *   2. Pemindaian barcode / pemilihan produk cepat dan pengelolaan keranjang POS.
  *   3. Pembayaran Tunai (potong stok instan) & QRIS Dinamis Xendit (polling
@@ -13,9 +13,9 @@
  *   4. Pengajuan Void transaksi oleh kasir untuk ditinjau Admin Koperasi.
  *
  * Korelasi:
- *   - Layanan POS        : CashierShiftService, PosService, PosVoidService.
- *   - Layanan Pembayaran : PaymentService (Xendit QR Codes API), QrisImage (SVG).
- *   - Isolasi Tenant     : KoperasiContext + verifikasi peran/tenant di `booted()`.
+ *   - Layanan POS        : `CashierShiftService`, `PosService`, `PosVoidService`.
+ *   - Layanan Pembayaran : `PaymentService` (Xendit QR Codes API), `QrisImage` (SVG).
+ *   - Isolasi Tenant     : `KoperasiContext` + verifikasi peran/tenant di `booted()`.
  * ============================================================================
  */
 
@@ -220,7 +220,7 @@ new class extends Component
             return null;
         }
 
-        return app(QrisImage::class)->svg((string) $payment->qris_payload, 220);
+        return app(QrisImage::class)->svg((string) $payment->qris_payload, 210);
     }
 
     /**
@@ -418,8 +418,7 @@ new class extends Component
     }
 
     /**
-     * Menyegarkan status QRIS dari database sekaligus melakukan sinkronisasi langsung
-     * ke API Xendit apabila masih pending (memudahkan pengujian lokal tanpa ngrok).
+     * Menyegarkan status QRIS dari database sekaligus sinkronisasi langsung ke API Xendit.
      */
     public function refreshQrisStatus(): void
     {
@@ -496,7 +495,7 @@ new class extends Component
             app(PosVoidService::class)->requestVoid($koperasi, $sale, $user, $this->voidReason);
             $this->cancelVoid();
             unset($this->shiftSales);
-            session()->flash('status', "Pengajuan void untuk {$sale->invoice_number} telah dikirim ke Admin Koperasi.");
+            session()->flash('status', "Pengajuan void untuk {$sale->invoice_number} dikirim ke Admin Koperasi.");
         } catch (PosException $e) {
             $this->addError('void', $e->getMessage());
         }
@@ -504,30 +503,44 @@ new class extends Component
 };
 ?>
 
-<div class="space-y-6">
+@php
+    $tz = (string) config('app.display_timezone', 'Asia/Jakarta');
+@endphp
+
+<div class="space-y-5">
     @if (session('status'))
-        <div class="rounded-lg bg-emerald-100 px-4 py-3 text-sm font-medium text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300">
-            {{ session('status') }}
+        <div class="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300">
+            <span class="size-2 shrink-0 rounded-full bg-emerald-500"></span>
+            <span>{{ session('status') }}</span>
         </div>
     @endif
 
     @error('pos')
-        <div class="rounded-lg bg-red-100 px-4 py-3 text-sm font-medium text-red-800 dark:bg-red-900/40 dark:text-red-300" role="alert">
+        <div class="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300" role="alert">
             {{ $message }}
         </div>
     @enderror
 
-    {{-- Rekap Kas Fisik Setelah Shift Ditutup --}}
+    {{-- Rekap Penutupan Shift --}}
     @if ($closedSummary !== null)
-        <section class="rounded-xl border border-emerald-300 bg-emerald-50 p-5 dark:border-emerald-800 dark:bg-emerald-950/30" data-test="shift-summary">
-            <h2 class="text-base font-bold text-emerald-900 dark:text-emerald-200">Rekap Penutupan Shift</h2>
-            <dl class="mt-3 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
-                <div><dt class="text-slate-500">Modal Awal</dt><dd class="font-bold">Rp {{ number_format($closedSummary['opening'], 0, ',', '.') }}</dd></div>
-                <div><dt class="text-slate-500">Kas Sistem</dt><dd class="font-bold">Rp {{ number_format($closedSummary['expected'], 0, ',', '.') }}</dd></div>
-                <div><dt class="text-slate-500">Kas Fisik</dt><dd class="font-bold">Rp {{ number_format($closedSummary['actual'], 0, ',', '.') }}</dd></div>
+        <section class="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-5 dark:border-emerald-900/60 dark:bg-emerald-950/30" data-test="shift-summary">
+            <p class="text-xs font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">Rekap Penutupan Shift</p>
+            <dl class="mt-3 grid grid-cols-2 gap-4 text-sm sm:grid-cols-4">
                 <div>
-                    <dt class="text-slate-500">Selisih</dt>
-                    <dd class="font-bold {{ $closedSummary['difference'] < 0 ? 'text-red-600' : 'text-emerald-700' }}">
+                    <dt class="text-[11px] font-medium text-slate-500">Modal Awal</dt>
+                    <dd class="mt-0.5 font-bold text-slate-900 tabular-nums dark:text-white">Rp {{ number_format($closedSummary['opening'], 0, ',', '.') }}</dd>
+                </div>
+                <div>
+                    <dt class="text-[11px] font-medium text-slate-500">Kas Sistem</dt>
+                    <dd class="mt-0.5 font-bold text-slate-900 tabular-nums dark:text-white">Rp {{ number_format($closedSummary['expected'], 0, ',', '.') }}</dd>
+                </div>
+                <div>
+                    <dt class="text-[11px] font-medium text-slate-500">Kas Fisik</dt>
+                    <dd class="mt-0.5 font-bold text-slate-900 tabular-nums dark:text-white">Rp {{ number_format($closedSummary['actual'], 0, ',', '.') }}</dd>
+                </div>
+                <div>
+                    <dt class="text-[11px] font-medium text-slate-500">Selisih</dt>
+                    <dd class="mt-0.5 font-extrabold tabular-nums {{ $closedSummary['difference'] < 0 ? 'text-red-600' : 'text-emerald-700 dark:text-emerald-400' }}">
                         {{ $closedSummary['difference'] >= 0 ? '+' : '-' }}Rp {{ number_format(abs($closedSummary['difference']), 0, ',', '.') }}
                     </dd>
                 </div>
@@ -536,38 +549,56 @@ new class extends Component
     @endif
 
     @if ($this->activeShift === null)
-        {{-- Form Pembukaan Shift Kasir --}}
-        <section class="mx-auto max-w-md rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
-            <h2 class="text-lg font-bold">Buka Shift Kasir</h2>
-            <p class="mt-1 text-sm text-slate-500">Masukkan modal awal uang tunai di laci kasir sebelum memulai transaksi POS.</p>
-
-            <form wire:submit="openShift" class="mt-4 space-y-4">
+        {{-- Kartu Buka Shift Kasir --}}
+        <section class="mx-auto max-w-md rounded-2xl border border-slate-200/80 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+            <div class="flex items-center gap-3">
+                <span class="flex size-10 items-center justify-center rounded-xl bg-brand-50 text-brand-800 dark:bg-brand-900/40 dark:text-brand-300">
+                    <svg class="size-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 8.25h19.5M2.25 9h19.5m-16.5 5.25h6m-6 2.25h3m-3.75 3h15a2.25 2.25 0 002.25-2.25V6.75A2.25 2.25 0 0019.5 4.5h-15a2.25 2.25 0 00-2.25 2.25v10.5A2.25 2.25 0 004.5 19.5z" />
+                    </svg>
+                </span>
                 <div>
-                    <x-input name="openingBalance" label="Modal Awal Kasir (Rp)" type="number" min="0" wire:model="openingBalance" required />
+                    <h1 class="text-base font-bold text-slate-900 dark:text-white">Buka Shift Kasir</h1>
+                    <p class="text-xs text-slate-500">Masukkan modal awal laci tunai</p>
+                </div>
+            </div>
+
+            <form wire:submit="openShift" class="mt-5 space-y-4">
+                <div>
+                    <x-input name="openingBalance" label="Modal Awal (Rp)" type="number" min="0" wire:model="openingBalance" required />
                     @error('openingBalance') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
                 </div>
-                <x-button type="submit" class="w-full">Buka Shift Sekarang</x-button>
+                <x-button type="submit" class="w-full">Buka Shift</x-button>
             </form>
         </section>
     @else
-        {{-- Bar Status Shift Aktif --}}
-        <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-900">
-            <div class="text-sm">
-                <span class="font-semibold text-emerald-700 dark:text-emerald-400">● Shift Aktif</span>
-                <span class="ms-2 text-slate-500">
-                    Mulai {{ $this->activeShift->start_time->setTimezone(config('app.display_timezone'))->format('H:i') }} WIB ·
-                    Modal Awal Rp {{ number_format((int) $this->activeShift->opening_balance, 0, ',', '.') }}
+        {{-- Bilah Status Shift Aktif --}}
+        <section class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white px-4 py-3 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+            <div class="flex flex-wrap items-center gap-3 text-xs">
+                <x-status-badge status="active">Shift Aktif</x-status-badge>
+                <span class="font-mono text-slate-500 tabular-nums">
+                    Mulai {{ $this->activeShift->start_time->setTimezone($tz)->format('H:i') }} WIB
+                </span>
+                <span class="text-slate-300 dark:text-slate-700">|</span>
+                <span class="text-slate-600 tabular-nums dark:text-slate-300">
+                    Modal: <strong class="text-slate-900 dark:text-white">Rp {{ number_format((int) $this->activeShift->opening_balance, 0, ',', '.') }}</strong>
                 </span>
             </div>
-            <x-button type="button" variant="secondary" wire:click="$toggle('showCloseShift')">
-                {{ $showCloseShift ? 'Batal Tutup Shift' : 'Tutup Shift & Rekap Kas' }}
-            </x-button>
-        </div>
 
-        {{-- Form Penutupan Shift --}}
+            <x-button
+                type="button"
+                :variant="$showCloseShift ? 'secondary' : 'soft-danger'"
+                wire:click="$toggle('showCloseShift')"
+                class="min-h-9 px-3.5 text-xs"
+            >
+                {{ $showCloseShift ? 'Batal' : 'Tutup Shift' }}
+            </x-button>
+        </section>
+
+        {{-- Panel Penutupan Shift --}}
         @if ($showCloseShift)
-            <section class="rounded-xl border-2 border-slate-900 bg-white p-5 dark:border-slate-100 dark:bg-slate-900">
-                <h2 class="text-base font-bold">Tutup Shift Kasir</h2>
+            <section class="rounded-2xl border border-red-200 bg-white p-5 shadow-xs dark:border-red-900/60 dark:bg-slate-900">
+                <h2 class="text-sm font-bold text-slate-900 dark:text-white">Tutup Shift &amp; Hitung Kas Fisik</h2>
                 <form wire:submit="closeShift" class="mt-3 flex flex-wrap items-end gap-3">
                     <div class="min-w-[14rem] flex-1">
                         <x-input name="actualCash" label="Total Uang Fisik di Laci (Rp)" type="number" min="0" wire:model="actualCash" required />
@@ -578,53 +609,60 @@ new class extends Component
             </section>
         @endif
 
-        {{-- Panel QRIS Dinamis Xendit Aktif (UC-08 & UC-09) --}}
+        {{-- Panel QRIS Dinamis Xendit Aktif --}}
         @if ($this->activeQrisPayment)
             <section
                 wire:poll.5s="refreshQrisStatus"
                 data-test="pos-qris-panel"
-                class="flex flex-col items-center gap-4 rounded-xl border-2 border-slate-900 bg-white p-6 text-center sm:flex-row sm:text-left dark:border-slate-200 dark:bg-slate-900"
+                class="flex flex-col items-center gap-5 rounded-2xl border-2 border-brand-900 bg-white p-5 text-center shadow-xs sm:flex-row sm:text-left dark:border-brand-500 dark:bg-slate-900"
             >
-                <div class="rounded-xl border border-slate-200 bg-white p-3">
+                <div class="shrink-0 rounded-2xl border border-slate-200 bg-white p-3">
                     {!! $this->activeQrisSvg !!}
                 </div>
                 <div class="flex-1 space-y-2">
-                    <p class="text-xs font-semibold uppercase tracking-wider text-slate-500">Pembayaran QRIS Dinamis (Xendit)</p>
-                    <p class="font-mono text-sm font-bold">{{ $this->activeQrisPayment->sale?->invoice_number }} · {{ $this->activeQrisPayment->payment_reference }}</p>
-                    <p class="text-2xl font-extrabold">Rp {{ number_format((int) $this->activeQrisPayment->amount, 0, ',', '.') }}</p>
-                    <p class="text-xs text-slate-500">
-                        Berlaku hingga {{ $this->activeQrisPayment->expired_at->setTimezone(config('app.display_timezone'))->format('H:i:s') }} WIB · Status: <strong class="uppercase">{{ $this->activeQrisPayment->status }}</strong>
+                    <div class="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
+                        <span class="rounded-full bg-brand-50 px-2.5 py-0.5 text-[11px] font-bold text-brand-900 dark:bg-brand-900/40 dark:text-brand-300">
+                            QRIS Xendit
+                        </span>
+                        <x-status-badge status="pending">{{ strtoupper((string) $this->activeQrisPayment->status) }}</x-status-badge>
+                    </div>
+                    <p class="text-2xl font-extrabold text-slate-900 tabular-nums dark:text-white">
+                        Rp {{ number_format((int) $this->activeQrisPayment->amount, 0, ',', '.') }}
+                    </p>
+                    <p class="font-mono text-xs text-slate-500">
+                        {{ $this->activeQrisPayment->sale?->invoice_number }} · s.d. {{ $this->activeQrisPayment->expired_at->setTimezone($tz)->format('H:i:s') }} WIB
                     </p>
                     <div class="flex flex-wrap justify-center gap-2 pt-2 sm:justify-start">
-                        <x-button type="button" variant="secondary" wire:click="refreshQrisStatus">Cek Status Xendit</x-button>
+                        <x-button type="button" variant="secondary" wire:click="refreshQrisStatus">Cek Status</x-button>
                         @if ($this->canSimulateSandboxQris && $this->activeQrisPayment->status === 'pending')
-                            <x-button type="button" wire:click="simulateSandboxQrisSettlement">Simulasi Bayar (Xendit Sandbox)</x-button>
+                            <x-button type="button" wire:click="simulateSandboxQrisSettlement">Simulasi Bayar Sandbox</x-button>
                         @endif
-                        <x-button type="button" variant="secondary" wire:click="dismissQrisPanel">Tutup Panel</x-button>
+                        <x-button type="button" variant="ghost" wire:click="dismissQrisPanel">Tutup</x-button>
                     </div>
                 </div>
             </section>
         @endif
 
-        {{-- Banner Transaksi Terakhir & Tombol Cetak Struk --}}
+        {{-- Banner Transaksi Terakhir + Cetak Struk --}}
         @if ($this->lastSale)
-            <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm dark:border-emerald-800 dark:bg-emerald-950/30">
-                <div>
-                    <span class="font-bold">{{ $this->lastSale->invoice_number }}</span>
-                    · Total Rp {{ number_format((int) $this->lastSale->total_amount, 0, ',', '.') }}
-                    · Status: <span class="font-semibold uppercase">{{ $this->lastSale->status }}</span>
+            <div class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 text-xs dark:border-emerald-900/60 dark:bg-emerald-950/30">
+                <div class="flex flex-wrap items-center gap-2">
+                    <span class="font-mono font-bold text-slate-900 dark:text-white">{{ $this->lastSale->invoice_number }}</span>
+                    <span class="text-slate-400">·</span>
+                    <span class="font-bold text-slate-900 tabular-nums dark:text-white">Rp {{ number_format((int) $this->lastSale->total_amount, 0, ',', '.') }}</span>
+                    <x-status-badge status="active">{{ strtoupper((string) $this->lastSale->status) }}</x-status-badge>
                 </div>
                 <a
                     href="{{ route('koperasi.pos.receipt', ['koperasi' => $koperasiSlug, 'sale' => $this->lastSale->id]) }}"
                     target="_blank"
-                    class="inline-flex min-h-11 items-center rounded-lg bg-slate-900 px-4 font-semibold text-white dark:bg-white dark:text-slate-900"
+                    class="inline-flex min-h-9 items-center rounded-lg bg-brand-900 px-3.5 text-xs font-semibold text-white transition hover:bg-brand-800 dark:bg-brand-500 dark:text-brand-950"
                 >
-                    Cetak Struk
+                    Cetak Struk ↗
                 </a>
             </div>
         @endif
 
-        {{-- Grid Terminal POS --}}
+        {{-- Grid Terminal POS Utama (7 Kiri Katalog + 5 Kanan Keranjang) --}}
         <div class="grid grid-cols-1 gap-6 lg:grid-cols-12">
             {{-- Katalog Cepat & Pemindai Barcode --}}
             <section class="space-y-4 lg:col-span-7">
@@ -633,86 +671,110 @@ new class extends Component
                         <input
                             type="text"
                             wire:model="barcodeInput"
-                            placeholder="Pindai barcode lalu Enter…"
+                            placeholder="Scan barcode + Enter…"
                             autofocus
-                            class="min-h-11 flex-1 rounded-lg border-2 border-slate-900 bg-white px-3 text-sm font-mono dark:border-slate-300 dark:bg-slate-800"
+                            class="min-h-11 flex-1 rounded-xl border border-brand-700 bg-white px-3.5 font-mono text-sm text-slate-900 shadow-2xs focus:outline-none focus:ring-2 focus:ring-brand-900/15 dark:border-brand-500 dark:bg-slate-900 dark:text-slate-100"
                         />
-                        <x-button type="submit">Scan</x-button>
+                        <x-button type="submit" class="px-3.5">Scan</x-button>
                     </form>
-                    <input
-                        type="search"
-                        wire:model.live.debounce.250ms="search"
-                        placeholder="Cari nama produk…"
-                        class="min-h-11 rounded-lg border border-slate-300 bg-white px-3 text-sm dark:border-slate-600 dark:bg-slate-800"
-                    />
+
+                    <div class="relative">
+                        <svg class="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
+                        </svg>
+                        <input
+                            type="search"
+                            wire:model.live.debounce.250ms="search"
+                            placeholder="Cari produk…"
+                            class="min-h-11 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-3.5 text-sm shadow-2xs focus:border-brand-700 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+                        />
+                    </div>
                 </div>
 
                 <div class="grid grid-cols-2 gap-3 sm:grid-cols-3">
                     @forelse ($this->products as $product)
+                        @php($inPosQty = $cart[$product->id] ?? 0)
                         <button
                             type="button"
                             wire:key="pos-prod-{{ $product->id }}"
                             wire:click="addToCart({{ $product->id }})"
-                            class="flex min-h-24 flex-col justify-between rounded-xl border border-slate-200 bg-white p-3 text-left transition hover:border-slate-900 active:scale-[0.99] dark:border-slate-800 dark:bg-slate-900 dark:hover:border-slate-300"
+                            @class([
+                                'relative flex min-h-24 flex-col justify-between rounded-2xl border bg-white p-3.5 text-left shadow-2xs transition active:scale-[0.98] dark:bg-slate-900',
+                                'border-brand-700 ring-1 ring-brand-700/20 dark:border-brand-500' => $inPosQty > 0,
+                                'border-slate-200/80 hover:border-brand-400 dark:border-slate-800 dark:hover:border-brand-700' => $inPosQty === 0,
+                            ])
                         >
-                            <div>
-                                <p class="line-clamp-2 text-sm font-bold">{{ $product->name }}</p>
-                                <p class="mt-0.5 text-xs text-slate-500">Stok: {{ $product->stock }} {{ $product->unit?->name }}</p>
+                            @if ($inPosQty > 0)
+                                <span class="absolute right-2.5 top-2.5 flex size-5 items-center justify-center rounded-full bg-brand-900 text-[10px] font-bold text-white tabular-nums dark:bg-brand-500 dark:text-brand-950">
+                                    {{ $inPosQty }}
+                                </span>
+                            @endif
+
+                            <div class="pe-5">
+                                <p class="line-clamp-2 text-xs font-bold text-slate-900 dark:text-white">{{ $product->name }}</p>
+                                <p class="mt-1 text-[11px] tabular-nums {{ $product->stock <= 5 ? 'font-semibold text-amber-600' : 'text-slate-400' }}">
+                                    Stok {{ $product->stock }} {{ $product->unit?->name }}
+                                </p>
                             </div>
-                            <p class="mt-2 text-sm font-extrabold text-slate-900 dark:text-white">
+                            <p class="mt-3 text-sm font-extrabold text-brand-900 tabular-nums dark:text-brand-400">
                                 Rp {{ number_format((int) $product->price, 0, ',', '.') }}
                             </p>
                         </button>
                     @empty
                         <div class="col-span-full">
-                            <x-empty-state title="Produk tidak ditemukan" description="Pastikan produk tersedia dan memiliki stok lebih dari nol." />
+                            <x-empty-state title="Produk tidak ditemukan" />
                         </div>
                     @endforelse
                 </div>
             </section>
 
-            {{-- Keranjang Belanja & Pembayaran --}}
-            <section class="flex flex-col rounded-xl border border-slate-200 bg-white p-5 lg:col-span-5 dark:border-slate-800 dark:bg-slate-900">
-                <div class="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-slate-800">
-                    <h2 class="text-base font-bold">Keranjang POS</h2>
+            {{-- Keranjang Belanja & Panel Bayar --}}
+            <section class="flex flex-col rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs lg:col-span-5 dark:border-slate-800 dark:bg-slate-900">
+                <div class="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-slate-800">
+                    <h2 class="text-sm font-bold text-slate-900 dark:text-white">Keranjang</h2>
                     @if ($cart !== [])
-                        <button type="button" wire:click="clearCart" class="min-h-11 px-2 text-xs font-semibold text-red-600 underline">Kosongkan</button>
+                        <button type="button" wire:click="clearCart" class="text-xs font-semibold text-red-600 hover:underline">Kosongkan</button>
                     @endif
                 </div>
 
                 <div class="mt-3 flex-1 space-y-2">
                     @forelse ($this->cartLines as $line)
-                        <div wire:key="cart-{{ $line['product']->id }}" class="flex items-center justify-between gap-2 rounded-lg border border-slate-200 p-2.5 dark:border-slate-800">
+                        <div wire:key="cart-{{ $line['product']->id }}" class="flex items-center justify-between gap-2 rounded-xl border border-slate-100 bg-canvas/80 px-3 py-2.5 dark:border-slate-800 dark:bg-slate-950/60">
                             <div class="min-w-0 flex-1">
-                                <p class="truncate text-sm font-semibold">{{ $line['product']->name }}</p>
-                                <p class="text-xs text-slate-500">Rp {{ number_format((int) $line['product']->price, 0, ',', '.') }} × {{ $line['quantity'] }}</p>
+                                <p class="truncate text-xs font-bold text-slate-900 dark:text-white">{{ $line['product']->name }}</p>
+                                <p class="text-[11px] text-slate-400 tabular-nums">Rp {{ number_format((int) $line['product']->price, 0, ',', '.') }} × {{ $line['quantity'] }}</p>
                             </div>
                             <div class="flex items-center gap-1">
-                                <button type="button" wire:click="updateQty({{ $line['product']->id }}, -1)" class="min-h-11 min-w-11 rounded-lg border border-slate-300 text-base font-bold dark:border-slate-600">−</button>
-                                <span class="w-8 text-center text-sm font-bold">{{ $line['quantity'] }}</span>
-                                <button type="button" wire:click="updateQty({{ $line['product']->id }}, 1)" class="min-h-11 min-w-11 rounded-lg border border-slate-300 text-base font-bold dark:border-slate-600">+</button>
+                                <button type="button" wire:click="updateQty({{ $line['product']->id }}, -1)" class="size-8 rounded-lg border border-slate-200 bg-white text-sm font-bold hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900">−</button>
+                                <span class="w-7 text-center text-xs font-bold tabular-nums">{{ $line['quantity'] }}</span>
+                                <button type="button" wire:click="updateQty({{ $line['product']->id }}, 1)" class="size-8 rounded-lg border border-slate-200 bg-white text-sm font-bold hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900">+</button>
                             </div>
-                            <p class="w-24 text-right text-sm font-bold">Rp {{ number_format($line['subtotal'], 0, ',', '.') }}</p>
+                            <p class="w-20 text-right text-xs font-extrabold text-slate-900 tabular-nums dark:text-white">
+                                Rp {{ number_format($line['subtotal'], 0, ',', '.') }}
+                            </p>
                         </div>
                     @empty
-                        <p class="py-8 text-center text-sm text-slate-400">Pindai barcode atau ketuk produk untuk menambahkan.</p>
+                        <p class="py-10 text-center text-xs text-slate-400">Scan barcode atau pilih produk di sebelah kiri.</p>
                     @endforelse
                 </div>
 
-                <div class="mt-4 space-y-4 border-t border-slate-200 pt-4 dark:border-slate-800">
+                <div class="mt-4 space-y-4 border-t border-slate-100 pt-4 dark:border-slate-800">
                     <div class="flex items-baseline justify-between">
-                        <span class="text-sm font-semibold text-slate-500">Total Belanja</span>
-                        <span class="text-2xl font-extrabold" data-test="pos-total">Rp {{ number_format($this->cartTotal, 0, ',', '.') }}</span>
+                        <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Total</span>
+                        <span class="text-2xl font-extrabold text-slate-900 tabular-nums dark:text-white" data-test="pos-total">
+                            Rp {{ number_format($this->cartTotal, 0, ',', '.') }}
+                        </span>
                     </div>
 
-                    <div class="grid grid-cols-2 gap-2">
+                    {{-- Segmented Payment Method --}}
+                    <div class="grid grid-cols-2 gap-1.5 rounded-xl bg-canvas p-1 dark:bg-slate-950">
                         <button
                             type="button"
                             wire:click="$set('paymentMethod', 'cash')"
                             @class([
-                                'min-h-11 rounded-lg border-2 text-sm font-bold transition',
-                                'border-slate-900 bg-slate-900 text-white dark:border-white dark:bg-white dark:text-slate-900' => $paymentMethod === 'cash',
-                                'border-slate-300 text-slate-700 dark:border-slate-700 dark:text-slate-200' => $paymentMethod !== 'cash',
+                                'min-h-10 rounded-lg text-xs font-bold transition',
+                                'bg-brand-900 text-white shadow-2xs dark:bg-brand-500 dark:text-brand-950' => $paymentMethod === 'cash',
+                                'text-slate-600 hover:text-slate-900 dark:text-slate-400' => $paymentMethod !== 'cash',
                             ])
                         >
                             Tunai
@@ -721,9 +783,9 @@ new class extends Component
                             type="button"
                             wire:click="$set('paymentMethod', 'qris')"
                             @class([
-                                'min-h-11 rounded-lg border-2 text-sm font-bold transition',
-                                'border-slate-900 bg-slate-900 text-white dark:border-white dark:bg-white dark:text-slate-900' => $paymentMethod === 'qris',
-                                'border-slate-300 text-slate-700 dark:border-slate-700 dark:text-slate-200' => $paymentMethod !== 'qris',
+                                'min-h-10 rounded-lg text-xs font-bold transition',
+                                'bg-brand-900 text-white shadow-2xs dark:bg-brand-500 dark:text-brand-950' => $paymentMethod === 'qris',
+                                'text-slate-600 hover:text-slate-900 dark:text-slate-400' => $paymentMethod !== 'qris',
                             ])
                         >
                             QRIS Xendit
@@ -738,67 +800,75 @@ new class extends Component
                             <x-button type="button" variant="secondary" wire:click="setExactCash">Uang Pas</x-button>
                         </div>
                         @if ($this->cartTotal > 0 && $amountPaid >= $this->cartTotal)
-                            <p class="text-sm font-semibold text-emerald-700 dark:text-emerald-400">
-                                Kembalian: Rp {{ number_format($amountPaid - $this->cartTotal, 0, ',', '.') }}
-                            </p>
+                            <div class="flex items-center justify-between rounded-xl bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300">
+                                <span>Kembalian</span>
+                                <span class="font-extrabold tabular-nums">Rp {{ number_format($amountPaid - $this->cartTotal, 0, ',', '.') }}</span>
+                            </div>
                         @endif
                     @else
-                        <p class="text-xs text-slate-500">Transaksi QRIS Xendit dibuat berstatus <strong>open</strong>; stok dipotong saat pembayaran terverifikasi (UC-09).</p>
+                        <p class="rounded-xl bg-canvas px-3 py-2 text-[11px] text-slate-500 dark:bg-slate-950">
+                            Stok dipotong otomatis setelah QRIS Xendit terverifikasi.
+                        </p>
                     @endif
 
                     <x-button type="button" wire:click="checkout" :disabled="$cart === []" class="w-full">
-                        {{ $paymentMethod === 'cash' ? 'Bayar Tunai & Selesai' : 'Tampilkan QRIS Xendit' }}
+                        {{ $paymentMethod === 'cash' ? 'Bayar Tunai' : 'Buat QRIS Xendit' }}
                     </x-button>
                 </div>
             </section>
         </div>
 
-        {{-- Riwayat Transaksi Shift Ini + Pengajuan Void --}}
-        <section class="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-            <h2 class="text-base font-bold">Transaksi Shift Ini</h2>
+        {{-- Riwayat Transaksi Shift Ini --}}
+        <section class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+            <div class="flex items-center justify-between gap-2">
+                <h2 class="text-sm font-bold text-slate-900 dark:text-white">Riwayat Shift Ini</h2>
+                <span class="text-xs text-slate-400 tabular-nums">{{ $this->shiftSales->count() }} nota</span>
+            </div>
 
             @if ($voidingSaleId !== null)
-                <div class="mt-3 rounded-lg border-2 border-amber-500 bg-amber-50 p-4 dark:bg-amber-950/30">
-                    <p class="text-sm font-bold">Ajukan Void Transaksi (Memerlukan Persetujuan Admin Koperasi)</p>
+                <div class="mt-4 rounded-xl border border-amber-300/80 bg-amber-50/70 p-4 dark:border-amber-800 dark:bg-amber-950/30">
+                    <p class="text-xs font-bold text-amber-900 dark:text-amber-300">Ajukan Void (Persetujuan Admin)</p>
                     @error('void') <p class="mt-1 text-xs font-semibold text-red-600">{{ $message }}</p> @enderror
-                    <form wire:submit="submitVoidRequest" class="mt-2 flex flex-wrap items-end gap-2">
+                    <form wire:submit="submitVoidRequest" class="mt-2.5 flex flex-wrap items-end gap-2">
                         <div class="min-w-[16rem] flex-1">
-                            <x-input name="voidReason" label="Alasan Void" wire:model="voidReason" placeholder="Mis. Salah input jumlah barang" required />
+                            <x-input name="voidReason" label="Alasan Void" wire:model="voidReason" placeholder="Salah input barang" required />
                         </div>
-                        <x-button type="submit" variant="danger">Kirim Pengajuan Void</x-button>
+                        <x-button type="submit" variant="danger">Kirim</x-button>
                         <x-button type="button" variant="secondary" wire:click="cancelVoid">Batal</x-button>
                     </form>
                 </div>
             @endif
 
-            <div class="mt-3 overflow-x-auto">
-                <table class="w-full min-w-[42rem] text-left text-sm">
-                    <thead class="border-b border-slate-200 text-xs uppercase text-slate-500 dark:border-slate-800">
+            <div class="mt-4 overflow-x-auto">
+                <table class="w-full min-w-[40rem] text-left text-xs">
+                    <thead class="border-b border-slate-100 text-[11px] uppercase tracking-wider text-slate-400 dark:border-slate-800">
                         <tr>
-                            <th class="py-2 pe-3">Invoice</th>
-                            <th class="py-2 pe-3">Metode</th>
-                            <th class="py-2 pe-3">Total</th>
-                            <th class="py-2 pe-3">Status</th>
-                            <th class="py-2 text-right">Aksi</th>
+                            <th class="pb-2.5 pe-3 font-semibold">Invoice</th>
+                            <th class="pb-2.5 pe-3 font-semibold">Metode</th>
+                            <th class="pb-2.5 pe-3 text-right font-semibold">Total</th>
+                            <th class="pb-2.5 pe-3 font-semibold">Status</th>
+                            <th class="pb-2.5 text-right font-semibold">Aksi</th>
                         </tr>
                     </thead>
-                    <tbody class="divide-y divide-slate-200 dark:divide-slate-800">
+                    <tbody class="divide-y divide-slate-100 dark:divide-slate-800/80">
                         @forelse ($this->shiftSales as $sale)
-                            <tr wire:key="sale-{{ $sale->id }}">
-                                <td class="py-2.5 pe-3 font-mono text-xs font-semibold">{{ $sale->invoice_number }}</td>
-                                <td class="py-2.5 pe-3 uppercase">{{ $sale->payment_method }}</td>
-                                <td class="py-2.5 pe-3 font-bold">Rp {{ number_format((int) $sale->total_amount, 0, ',', '.') }}</td>
-                                <td class="py-2.5 pe-3">
+                            <tr wire:key="sale-{{ $sale->id }}" class="transition hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                                <td class="py-3 pe-3 font-mono font-bold text-slate-900 dark:text-white">{{ $sale->invoice_number }}</td>
+                                <td class="py-3 pe-3 font-semibold uppercase text-slate-600 dark:text-slate-300">{{ $sale->payment_method }}</td>
+                                <td class="py-3 pe-3 text-right font-bold text-slate-900 tabular-nums dark:text-white">
+                                    Rp {{ number_format((int) $sale->total_amount, 0, ',', '.') }}
+                                </td>
+                                <td class="py-3 pe-3">
                                     <x-status-badge :status="$sale->status === 'paid' ? 'active' : ($sale->status === 'void_requested' ? 'pending' : 'default')">
-                                        {{ $sale->status }}
+                                        {{ strtoupper((string) $sale->status) }}
                                     </x-status-badge>
                                 </td>
-                                <td class="py-2.5 text-right">
-                                    <div class="inline-flex items-center gap-2">
+                                <td class="py-3 text-right">
+                                    <div class="inline-flex items-center gap-1.5">
                                         <a
                                             href="{{ route('koperasi.pos.receipt', ['koperasi' => $koperasiSlug, 'sale' => $sale->id]) }}"
                                             target="_blank"
-                                            class="inline-flex min-h-11 items-center rounded-lg border border-slate-300 px-3 text-xs font-medium dark:border-slate-700"
+                                            class="inline-flex min-h-9 items-center rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                                         >
                                             Struk
                                         </a>
@@ -806,9 +876,9 @@ new class extends Component
                                             <button
                                                 type="button"
                                                 wire:click="startVoid({{ $sale->id }})"
-                                                class="min-h-11 rounded-lg border border-red-300 px-3 text-xs font-medium text-red-700 hover:bg-red-50 dark:border-red-800 dark:text-red-400"
+                                                class="min-h-9 rounded-lg border border-red-200 bg-red-50/70 px-3 text-xs font-semibold text-red-700 hover:bg-red-100 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-400"
                                             >
-                                                Ajukan Void
+                                                Void
                                             </button>
                                         @endif
                                     </div>
@@ -816,7 +886,7 @@ new class extends Component
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="5" class="py-6 text-center text-slate-400">Belum ada transaksi pada shift ini.</td>
+                                <td colspan="5" class="py-8 text-center text-xs text-slate-400">Belum ada transaksi pada shift ini.</td>
                             </tr>
                         @endforelse
                     </tbody>
