@@ -21,15 +21,19 @@ use Illuminate\Support\Facades\DB;
  * ============================================================================
  * Fungsi:
  *   Mengelola siklus pemenuhan pesanan online oleh Admin Koperasi dan Kasir:
- *   1. Memajukan status pesanan secara berurutan (`paid -> processing -> ready -> completed`).
- *   2. Membatalkan pesanan lunas/diproses oleh Admin Koperasi dengan pengembalian
- *      stok atomik (lockForUpdate + StockMutation + event CatalogChanged).
- *   3. Mengirimkan pemberitahuan otomatis via Database + Email (SMTP) ke pelanggan.
+ *   1. `advanceStatus()` : Memajukan status pesanan secara ketat sesuai state
+ *                          machine (`paid -> processing -> ready -> completed`).
+ *   2. `cancelByAdmin()` : Pembatalan pesanan `paid`/`processing` khusus Admin
+ *                          Koperasi dengan pengembalian stok atomik (`lockForUpdate`
+ *                          terurut ID + `StockMutation` + event `CatalogChanged`).
+ *   3. Notifikasi Otomatis: Setiap transisi dan pembatalan langsung mengirim
+ *                           notifikasi in-app (`database`) dan Email (`mail` SMTP)
+ *                           termasuk informasi SOP Refund Luar Sistem (SLA 1x24 jam).
  *
  * Korelasi:
  *   - Tabel DB       : `orders`, `order_items`, `products`, `stock_mutations`, `audit_logs`.
  *   - Konsumen UI    : Komponen Livewire `ordering::order-manager`.
- *   - Notifikasi     : `App\Modules\Ordering\Notifications\OrderStatusChangedNotification` (Email + DB).
+ *   - Notifikasi     : `App\Modules\Ordering\Notifications\OrderStatusChangedNotification`.
  *   - Real-time Sync : Memicu `App\Modules\Catalog\Events\CatalogChanged` saat stok kembali.
  * ============================================================================
  */
@@ -138,7 +142,7 @@ final class KoperasiOrderService
                 ->orderBy('product_id')
                 ->get();
 
-            $productIds = $items->pluck('product_id')->unique()->values()->all();
+            $productIds = $items->pluck('product_id')->unique()->sort()->values()->all();
             $products = Product::withTrashed()
                 ->withoutGlobalScope('koperasi')
                 ->where('koperasi_id', $koperasi->id)

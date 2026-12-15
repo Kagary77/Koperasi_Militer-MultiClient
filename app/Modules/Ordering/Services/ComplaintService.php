@@ -17,8 +17,9 @@ use Illuminate\Support\Facades\DB;
  * ============================================================================
  * Fungsi:
  *   Memproses tanggapan resmi Admin Koperasi atas tiket pengaduan pelanggan,
- *   memperbarui status tiket secara atomik, mencatat audit trail, dan mengirim
- *   notifikasi in-app (`database`) serta Email (`mail` via SMTP) ke pelanggan.
+ *   memperbarui status tiket secara atomik (`open/processing -> processing/resolved/rejected`),
+ *   mencatat audit trail, serta mengirim notifikasi in-app (`database`) dan
+ *   Email (`mail` via SMTP) ke pelanggan.
  *
  * Korelasi:
  *   - Tabel DB    : `complaints`, `customers`, `audit_logs`, `notifications`.
@@ -68,6 +69,7 @@ final class ComplaintService
                 ->lockForUpdate()
                 ->findOrFail($complaint->id);
 
+            // Tiket yang sudah ditutup (`resolved` atau `rejected`) bersifat final/immutable
             if (in_array($locked->status, ['resolved', 'rejected'], true)) {
                 throw OrderingException::complaintAlreadyClosed();
             }
