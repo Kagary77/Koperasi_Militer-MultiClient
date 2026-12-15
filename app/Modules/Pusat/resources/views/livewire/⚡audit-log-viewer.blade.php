@@ -6,14 +6,13 @@
  * ============================================================================
  * Fungsi:
  *   Menampilkan riwayat audit bersifat read-only dari seluruh aktivitas penting
- *   (aksi pengguna, proses otomatis scheduler, dan webhook Xendit) lintas koperasi
+ *   (aksi pengguna, proses scheduler, dan webhook Xendit) lintas koperasi
  *   dengan filter pencarian, unit koperasi, jenis aktor, dan paginasi.
  *
  * Korelasi:
- *   - Tabel & Model  : App\Models\AuditLog (`audit_logs`), App\Models\Koperasi (`koperasis`).
- *   - Sumber data    : Seluruh penulisan berasal dari App\Services\Shared\AuditLogger
- *                      yang dipanggil oleh modul Pusat, Catalog, Pos, Payments, Ordering, Reporting.
- *   - Zona waktu     : Waktu tampilan dikonversi otomatis ke WIB (`config('app.display_timezone')`).
+ *   - Tabel & Model : `App\Models\AuditLog` (`audit_logs`), `App\Models\Koperasi`.
+ *   - Sumber data   : `App\Services\Shared\AuditLogger` lintas seluruh modul.
+ *   - Zona waktu    : Konversi otomatis ke WIB (`config('app.display_timezone')`).
  * ============================================================================
  */
 
@@ -47,7 +46,6 @@ new class extends Component
         abort_unless($user instanceof User && $user->isSuperAdmin() && $user->isActive(), 403);
     }
 
-    // Reset halaman paginasi setiap kali filter berubah agar tidak terjebak di halaman kosong
     public function updatedSearch(): void
     {
         $this->resetPage();
@@ -116,63 +114,67 @@ new class extends Component
 };
 ?>
 
-<div class="space-y-6">
-    {{-- Panel Filter Jejak Audit --}}
-    <section class="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-white p-4 md:grid-cols-3 dark:border-slate-800 dark:bg-slate-900">
-        <div>
+<div class="space-y-5">
+    {{-- Bilah Filter Ringkas --}}
+    <section class="grid grid-cols-1 gap-3 md:grid-cols-3">
+        <div class="relative">
+            <svg class="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
+            </svg>
             <input
                 type="search"
                 wire:model.live.debounce.300ms="search"
-                placeholder="Cari nama aksi atau model (mis. koperasi_created)…"
-                class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm dark:border-slate-600 dark:bg-slate-800"
+                placeholder="Cari aksi atau model…"
+                class="min-h-11 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-3.5 text-sm shadow-2xs transition focus:border-brand-700 focus:outline-none focus:ring-2 focus:ring-brand-900/10 dark:border-slate-700 dark:bg-slate-900"
             />
         </div>
 
-        <div>
-            <select
-                wire:model.live="selectedKoperasiId"
-                class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm dark:border-slate-600 dark:bg-slate-800"
-            >
-                <option value="">Semua Unit Koperasi &amp; Pusat</option>
-                <option value="pusat">Hanya Tingkat Pusat</option>
-                @foreach ($this->koperasis as $kop)
-                    <option value="{{ $kop->id }}">{{ $kop->name }}</option>
-                @endforeach
-            </select>
-        </div>
+        <select
+            wire:model.live="selectedKoperasiId"
+            class="min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3.5 text-sm shadow-2xs transition focus:border-brand-700 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+        >
+            <option value="">Semua Lingkup</option>
+            <option value="pusat">Pusat</option>
+            @foreach ($this->koperasis as $kop)
+                <option value="{{ $kop->id }}">{{ $kop->name }}</option>
+            @endforeach
+        </select>
 
-        <div>
-            <select
-                wire:model.live="selectedActorType"
-                class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm dark:border-slate-600 dark:bg-slate-800"
-            >
-                <option value="">Semua Sumber Aktor</option>
-                <option value="user">Pengguna (User)</option>
-                <option value="system">Otomatisasi Sistem (Scheduler)</option>
-                <option value="webhook">Webhook Pembayaran (Xendit)</option>
-            </select>
-        </div>
+        <select
+            wire:model.live="selectedActorType"
+            class="min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3.5 text-sm shadow-2xs transition focus:border-brand-700 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+        >
+            <option value="">Semua Aktor</option>
+            <option value="user">User</option>
+            <option value="system">System</option>
+            <option value="webhook">Webhook</option>
+        </select>
     </section>
 
     {{-- Tabel Jejak Audit Read-Only --}}
-    <section class="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-        <h2 class="text-base font-bold">Jejak Audit Lintas Tenant (Read-Only)</h2>
-        <div class="mt-3 overflow-x-auto">
-            <table class="w-full min-w-[52rem] text-left text-sm">
-                <thead class="border-b border-slate-200 text-xs uppercase text-slate-500 dark:border-slate-800">
+    <section class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+        <div class="flex items-center justify-between gap-2">
+            <h2 class="text-sm font-bold text-slate-900 dark:text-white">Audit Log</h2>
+            <span class="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-500 dark:bg-slate-800">Read-Only</span>
+        </div>
+
+        <div class="mt-4 overflow-x-auto">
+            <table class="w-full min-w-[54rem] text-left text-xs">
+                <thead class="border-b border-slate-100 text-[11px] uppercase tracking-wider text-slate-400 dark:border-slate-800">
                     <tr>
-                        <th class="py-2 pe-3">Waktu (WIB)</th>
-                        <th class="py-2 pe-3">Aktor</th>
-                        <th class="py-2 pe-3">Aksi</th>
-                        <th class="py-2 pe-3">Target</th>
-                        <th class="py-2 pe-3">Lingkup</th>
-                        <th class="py-2">Ringkasan Data Baru</th>
+                        <th class="pb-2.5 pe-3 font-semibold">Waktu (WIB)</th>
+                        <th class="pb-2.5 pe-3 font-semibold">Aktor</th>
+                        <th class="pb-2.5 pe-3 font-semibold">Aksi</th>
+                        <th class="pb-2.5 pe-3 font-semibold">Target</th>
+                        <th class="pb-2.5 pe-3 font-semibold">Lingkup</th>
+                        <th class="pb-2.5 font-semibold">Payload</th>
                     </tr>
                 </thead>
-                <tbody class="divide-y divide-slate-200 dark:divide-slate-800">
+                <tbody class="divide-y divide-slate-100 dark:divide-slate-800/80">
                     @forelse ($this->logs as $log)
-                        <tr wire:key="audit-row-{{ $log->id }}">
-                            <td class="py-3 pe-3 font-mono text-xs text-slate-500">
+                        @php($payloadText = is_array($log->new_values) ? (string) json_encode($log->new_values, JSON_UNESCAPED_UNICODE) : (string) $log->new_values)
+                        <tr wire:key="audit-row-{{ $log->id }}" class="transition hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                            <td class="py-3 pe-3 font-mono text-[11px] text-slate-500 tabular-nums">
                                 {{ optional($log->created_at)?->setTimezone(config('app.display_timezone', 'Asia/Jakarta'))->format('Y-m-d H:i:s') }}
                             </td>
                             <td class="py-3 pe-3">
@@ -180,21 +182,21 @@ new class extends Component
                                     {{ strtoupper((string) $log->actor_type) }}
                                 </x-status-badge>
                             </td>
-                            <td class="py-3 pe-3 font-mono text-xs font-semibold">{{ $log->action }}</td>
-                            <td class="py-3 pe-3 font-mono text-xs text-slate-600 dark:text-slate-300">
-                                {{ class_basename((string) $log->model_type) }}@if ($log->model_id) #{{ $log->model_id }}@endif
+                            <td class="py-3 pe-3 font-mono font-semibold text-slate-900 dark:text-white">{{ $log->action }}</td>
+                            <td class="py-3 pe-3 font-mono text-slate-500">
+                                {{ class_basename((string) $log->model_type) }}@if ($log->model_id)#{{ $log->model_id }}@endif
                             </td>
-                            <td class="py-3 pe-3 text-xs font-medium">
-                                {{ $log->koperasi_id !== null ? ($this->koperasiNames[$log->koperasi_id] ?? 'Unit #'.$log->koperasi_id) : 'PUSAT' }}
+                            <td class="py-3 pe-3 font-medium text-slate-700 dark:text-slate-300">
+                                {{ $log->koperasi_id !== null ? ($this->koperasiNames[$log->koperasi_id] ?? 'Unit #'.$log->koperasi_id) : 'Pusat' }}
                             </td>
-                            <td class="py-3 font-mono text-xs text-slate-500">
-                                {{ is_array($log->new_values) ? json_encode($log->new_values, JSON_UNESCAPED_UNICODE) : (string) $log->new_values }}
+                            <td class="max-w-[16rem] truncate py-3 font-mono text-[11px] text-slate-400" title="{{ $payloadText }}">
+                                {{ $payloadText ?: '-' }}
                             </td>
                         </tr>
                     @empty
                         <tr>
                             <td colspan="6" class="py-6">
-                                <x-empty-state title="Tidak ada catatan audit" description="Belum ada aktivitas yang cocok dengan filter saat ini." />
+                                <x-empty-state title="Tidak ada catatan audit" />
                             </td>
                         </tr>
                     @endforelse
@@ -202,8 +204,10 @@ new class extends Component
             </table>
         </div>
 
-        <div class="mt-4">
-            {{ $this->logs->links() }}
-        </div>
+        @if ($this->logs->hasPages())
+            <div class="mt-4">
+                {{ $this->logs->links() }}
+            </div>
+        @endif
     </section>
 </div>

@@ -6,14 +6,11 @@
  * ============================================================================
  * Fungsi:
  *   Menampilkan rekapitulasi operasional lintas seluruh unit koperasi (status,
- *   jumlah staf aktif, jumlah katalog produk, jumlah pesanan online) dan
- *   menyediakan ekspor CSV kompatibel Microsoft Excel Windows.
+ *   staf aktif, produk, pesanan online) dan ekspor CSV UTF-8 BOM ramah Excel.
  *
  * Korelasi:
- *   - Model & Tabel : App\Models\Koperasi (`koperasis` beserta relasi users, products, orders).
- *   - Keamanan CSV  : Menggunakan UTF-8 BOM dan sanitasi cell (`safeCell`) untuk mencegah
- *                     CSV Formula Injection, serta mencatat ekspor via AuditLogger.
- *   - Beriringan    : Melengkapi `reporting::pusat-dashboard` (KPI omzet & peringkat penjualan).
+ *   - Model & Tabel : `App\Models\Koperasi` (`koperasis` beserta users, products, orders).
+ *   - Keamanan CSV  : UTF-8 BOM + sanitasi `safeCell()` + pencatatan `AuditLogger`.
  * ============================================================================
  */
 
@@ -57,8 +54,7 @@ new class extends Component
     }
 
     /**
-     * Mengunduh laporan konsolidasi nasional dalam format CSV (UTF-8 BOM + proteksi Formula Injection)
-     * serta mencatat aksi ekspor pada `audit_logs`.
+     * Mengunduh laporan konsolidasi nasional dalam format CSV (UTF-8 BOM + proteksi Formula Injection).
      */
     public function exportCsv(AuditLogger $audit): StreamedResponse
     {
@@ -89,7 +85,7 @@ new class extends Component
                 return;
             }
 
-            // UTF-8 BOM agar berkas CSV terbuka langsung dengan kolom & karakter rapi di Excel Windows
+            // UTF-8 BOM agar berkas CSV terbuka rapi di Microsoft Excel Windows
             fwrite($handle, "\xEF\xBB\xBF");
 
             fputcsv($handle, ['Kode/Slug', 'Nama Koperasi', 'Surel Resmi', 'Status', 'Staf Aktif', 'Produk', 'Pesanan Online']);
@@ -113,7 +109,7 @@ new class extends Component
     }
 
     /**
-     * Mencegah CSV Formula Injection jika nama unit diawali karakter '=', '+', '-', atau '@'.
+     * Mencegah CSV Formula Injection jika sel diawali '=', '+', '-', atau '@'.
      */
     private function safeCell(string $value): string
     {
@@ -127,67 +123,76 @@ new class extends Component
 ?>
 
 <div class="space-y-6">
-    {{-- Header Laporan & Tombol Ekspor CSV --}}
-    <section class="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+    {{-- Header Ringkas + Ekspor CSV --}}
+    <section class="flex flex-wrap items-center justify-between gap-3">
         <div>
-            <h2 class="text-base font-bold">Laporan Konsolidasi Nasional</h2>
-            <p class="mt-1 text-xs text-slate-500">Rekapitulasi operasional seluruh unit koperasi terregistrasi di bawah Portal Admin Pusat.</p>
+            <h1 class="text-xl font-extrabold tracking-tight text-slate-900 dark:text-white">Konsolidasi Nasional</h1>
+            <p class="mt-0.5 text-xs text-slate-400">Rekap operasional lintas satuan</p>
         </div>
 
-        <x-button type="button" wire:click="exportCsv">Unduh CSV Konsolidasi (Excel)</x-button>
+        <x-button type="button" wire:click="exportCsv">
+            <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" />
+            </svg>
+            <span>Ekspor CSV</span>
+        </x-button>
     </section>
 
-    {{-- Kartu Ringkasan Eksekutif --}}
-    <section class="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <div class="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-            <p class="text-xs font-semibold uppercase text-slate-500">Total Unit Koperasi</p>
-            <p class="mt-2 text-2xl font-bold">{{ $this->units->count() }}</p>
+    {{-- 4 Kartu Ringkasan Minimalis --}}
+    <section class="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <div class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+            <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Total Unit</p>
+            <p class="mt-2 text-2xl font-extrabold text-slate-900 tabular-nums dark:text-white">{{ $this->units->count() }}</p>
         </div>
-        <div class="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-            <p class="text-xs font-semibold uppercase text-slate-500">Unit Aktif</p>
-            <p class="mt-2 text-2xl font-bold text-emerald-600 dark:text-emerald-400">
+        <div class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+            <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Unit Aktif</p>
+            <p class="mt-2 text-2xl font-extrabold text-emerald-600 tabular-nums dark:text-emerald-400">
                 {{ $this->units->where('status', 'active')->count() }}
             </p>
         </div>
-        <div class="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-            <p class="text-xs font-semibold uppercase text-slate-500">Total Staf Aktif</p>
-            <p class="mt-2 text-2xl font-bold">{{ $this->units->sum('active_staff_count') }}</p>
+        <div class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+            <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Staf Aktif</p>
+            <p class="mt-2 text-2xl font-extrabold text-slate-900 tabular-nums dark:text-white">{{ $this->units->sum('active_staff_count') }}</p>
+        </div>
+        <div class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+            <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Pesanan Online</p>
+            <p class="mt-2 text-2xl font-extrabold text-brand-800 tabular-nums dark:text-brand-400">{{ $this->units->sum('orders_count') }}</p>
         </div>
     </section>
 
-    {{-- Tabel Rekap Per Unit Koperasi --}}
-    <section class="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+    {{-- Tabel Rekap Per Unit --}}
+    <section class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
         <div class="overflow-x-auto">
-            <table class="w-full min-w-[46rem] text-left text-sm">
-                <thead class="border-b border-slate-200 text-xs uppercase text-slate-500 dark:border-slate-800">
+            <table class="w-full min-w-[44rem] text-left text-xs">
+                <thead class="border-b border-slate-100 text-[11px] uppercase tracking-wider text-slate-400 dark:border-slate-800">
                     <tr>
-                        <th class="py-2 pe-3">Unit Koperasi</th>
-                        <th class="py-2 pe-3">Status</th>
-                        <th class="py-2 pe-3 text-right">Staf Aktif</th>
-                        <th class="py-2 pe-3 text-right">Produk</th>
-                        <th class="py-2 text-right">Pesanan Online</th>
+                        <th class="pb-2.5 pe-3 font-semibold">Unit Koperasi</th>
+                        <th class="pb-2.5 pe-3 font-semibold">Status</th>
+                        <th class="pb-2.5 pe-3 text-right font-semibold">Staf</th>
+                        <th class="pb-2.5 pe-3 text-right font-semibold">Produk</th>
+                        <th class="pb-2.5 text-right font-semibold">Pesanan</th>
                     </tr>
                 </thead>
-                <tbody class="divide-y divide-slate-200 dark:divide-slate-800">
+                <tbody class="divide-y divide-slate-100 dark:divide-slate-800/80">
                     @forelse ($this->units as $unit)
-                        <tr wire:key="report-unit-{{ $unit->id }}">
-                            <td class="py-3 pe-3">
-                                <p class="font-bold">{{ $unit->name }}</p>
-                                <p class="font-mono text-xs text-slate-500">{{ $unit->slug }}</p>
+                        <tr wire:key="report-unit-{{ $unit->id }}" class="transition hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                            <td class="py-3.5 pe-3">
+                                <p class="text-sm font-bold text-slate-900 dark:text-white">{{ $unit->name }}</p>
+                                <p class="font-mono text-[11px] text-slate-400">{{ $unit->slug }}</p>
                             </td>
-                            <td class="py-3 pe-3">
+                            <td class="py-3.5 pe-3">
                                 <x-status-badge :status="$unit->status === 'active' ? 'active' : 'inactive'">
-                                    {{ strtoupper($unit->status) }}
+                                    {{ $unit->status === 'active' ? 'Aktif' : 'Nonaktif' }}
                                 </x-status-badge>
                             </td>
-                            <td class="py-3 pe-3 text-right font-semibold">{{ $unit->active_staff_count }}</td>
-                            <td class="py-3 pe-3 text-right">{{ $unit->products_count ?? 0 }}</td>
-                            <td class="py-3 text-right">{{ $unit->orders_count ?? 0 }}</td>
+                            <td class="py-3.5 pe-3 text-right font-semibold text-slate-800 tabular-nums dark:text-slate-200">{{ $unit->active_staff_count }}</td>
+                            <td class="py-3.5 pe-3 text-right text-slate-600 tabular-nums dark:text-slate-300">{{ $unit->products_count ?? 0 }}</td>
+                            <td class="py-3.5 text-right font-bold text-slate-900 tabular-nums dark:text-white">{{ $unit->orders_count ?? 0 }}</td>
                         </tr>
                     @empty
                         <tr>
                             <td colspan="5" class="py-6">
-                                <x-empty-state title="Belum ada unit koperasi" description="Data konsolidasi akan tampil setelah unit koperasi didaftarkan." />
+                                <x-empty-state title="Belum ada unit koperasi" />
                             </td>
                         </tr>
                     @endforelse

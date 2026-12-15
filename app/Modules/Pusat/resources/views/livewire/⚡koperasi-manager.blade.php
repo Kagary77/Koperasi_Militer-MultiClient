@@ -8,13 +8,13 @@
  *   Antarmuka Super Admin Pusat untuk mendaftarkan unit koperasi baru beserta
  *   akun Admin Koperasi perdana, memperbarui profil/jam operasional/rekening/email,
  *   mengatur override kredensial Xendit per unit (opsional), serta mengubah status
- *   operasional (active <-> inactive).
+ *   operasional (`active` <-> `inactive`).
  *
  * Korelasi:
- *   - Service domain : App\Modules\Pusat\Services\KoperasiManagementService
- *   - Model & Tabel  : App\Models\Koperasi (`koperasis`), App\Models\User (`users`)
- *   - Pembayaran     : Jika kolom override Xendit dibiarkan kosong, koperasi otomatis
- *                      memakai akun Xendit Sandbox terpusat dari .env (config/services.php).
+ *   - Service domain : `App\Modules\Pusat\Services\KoperasiManagementService`
+ *   - Model & Tabel  : `App\Models\Koperasi` (`koperasis`), `App\Models\User` (`users`)
+ *   - Pembayaran     : Jika kolom override Xendit dikosongkan, unit otomatis memakai
+ *                      akun Xendit Sandbox terpusat dari `.env` (`config/services.php`).
  *   - Keamanan       : Otorisasi ulang Super Admin aktif pada `booted()`, dan nilai
  *                      rahasia Xendit tidak pernah ditampilkan kembali ke browser.
  * ============================================================================
@@ -101,7 +101,6 @@ new class extends Component
 
     /**
      * Penjaga otorisasi sisi server di setiap siklus permintaan Livewire.
-     * Mencegah akses langsung endpoint Livewire oleh peran selain Super Admin aktif.
      */
     public function booted(): void
     {
@@ -147,7 +146,7 @@ new class extends Component
 
     /**
      * Memvalidasi input dan mendelegasikan pembuatan unit koperasi + Admin perdana
-     * ke KoperasiManagementService secara atomik.
+     * ke `KoperasiManagementService` secara atomik.
      */
     public function createKoperasi(KoperasiManagementService $service): void
     {
@@ -326,7 +325,7 @@ new class extends Component
     }
 
     /**
-     * Mengubah status operasional koperasi ('active' <-> 'inactive').
+     * Mengubah status operasional koperasi (`active` <-> `inactive`).
      */
     public function toggleStatus(int $koperasiId, KoperasiManagementService $service): void
     {
@@ -348,49 +347,53 @@ new class extends Component
 
 <div class="space-y-6">
     @if (session('status'))
-        <div class="rounded-lg bg-emerald-100 px-4 py-3 text-sm font-medium text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300">
-            {{ session('status') }}
+        <div class="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300">
+            <span class="size-2 shrink-0 rounded-full bg-emerald-500"></span>
+            <span>{{ session('status') }}</span>
         </div>
     @endif
 
-    {{-- Bilah Pencarian & Tombol Pendaftaran Unit Baru --}}
-    <section class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-        <div class="min-w-[16rem] flex-1">
+    {{-- Header Ringkas + Pencarian + Tombol Tambah --}}
+    <section class="flex flex-wrap items-center justify-between gap-3">
+        <div class="relative min-w-[16rem] flex-1 sm:max-w-md">
+            <svg class="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
+            </svg>
             <input
                 type="search"
                 wire:model.live.debounce.300ms="search"
-                placeholder="Cari nama unit koperasi, slug, surel, atau alamat satuan…"
-                class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm dark:border-slate-600 dark:bg-slate-800"
+                placeholder="Cari unit, slug, atau alamat…"
+                class="min-h-11 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-3.5 text-sm text-slate-900 placeholder-slate-400 shadow-2xs transition focus:border-brand-700 focus:outline-none focus:ring-2 focus:ring-brand-900/10 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
             />
         </div>
 
-        <x-button type="button" wire:click="toggleCreateForm">
-            {{ $showCreateForm ? 'Tutup Form' : '+ Tambah Unit Koperasi' }}
+        <x-button type="button" :variant="$showCreateForm ? 'secondary' : 'primary'" wire:click="toggleCreateForm">
+            {{ $showCreateForm ? 'Tutup Form' : '+ Unit Baru' }}
         </x-button>
     </section>
 
-    {{-- Form Pendaftaran Unit Koperasi Baru & Admin Koperasi Perdana --}}
+    {{-- Form Registrasi Unit Koperasi & Admin Perdana --}}
     @if ($showCreateForm)
-        <section class="rounded-xl border border-slate-300 bg-white p-6 dark:border-slate-700 dark:bg-slate-900">
-            <h2 class="text-base font-bold">Registrasi Unit Koperasi &amp; Admin Koperasi Perdana</h2>
-            <p class="mt-1 text-xs text-slate-500">
-                Slug URL koperasi dibuat otomatis. Secara bawaan unit memakai akun Xendit Sandbox terpusat; isi bagian Override Xendit hanya jika unit memiliki akun Xendit sendiri.
-            </p>
+        <section class="rounded-2xl border border-brand-200 bg-white p-6 shadow-xs dark:border-brand-800/60 dark:bg-slate-900">
+            <div class="flex items-center justify-between gap-2 border-b border-slate-100 pb-3 dark:border-slate-800">
+                <h2 class="text-sm font-bold text-slate-900 dark:text-white">Registrasi Unit &amp; Admin Perdana</h2>
+                <span class="rounded-full bg-brand-50 px-2.5 py-0.5 text-[11px] font-semibold text-brand-800 dark:bg-brand-900/40 dark:text-brand-300">Default Xendit Pusat</span>
+            </div>
 
-            <form wire:submit="createKoperasi" class="mt-4 space-y-5">
+            <form wire:submit="createKoperasi" class="mt-5 space-y-5">
                 <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
                     <div>
-                        <x-input name="name" label="Nama Resmi Koperasi" wire:model="name" placeholder="Primkopad Yonif 502" required />
+                        <x-input name="name" label="Nama Koperasi" wire:model="name" placeholder="Primkopad Yonif 502" required />
                         @error('name') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
                     </div>
 
                     <div>
-                        <x-input name="email" label="Surel Resmi Koperasi (Opsional)" type="email" wire:model="email" placeholder="kontak@yonif502.koperasi.id" />
+                        <x-input name="email" label="Surel Resmi (Opsional)" type="email" wire:model="email" placeholder="kontak@yonif502.koperasi.id" />
                         @error('email') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
                     </div>
 
                     <div>
-                        <x-input name="phone" label="Nomor Telepon Satuan (Opsional)" wire:model="phone" placeholder="0341-xxxxxx" />
+                        <x-input name="phone" label="Telepon (Opsional)" wire:model="phone" placeholder="0341-xxxxxx" />
                         @error('phone') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
                     </div>
 
@@ -400,81 +403,74 @@ new class extends Component
                     </div>
 
                     <div class="md:col-span-2">
-                        <x-input name="address" label="Alamat Lengkap Satuan" wire:model="address" placeholder="Jl. Raya Kesatrian No. 1, Malang" required />
+                        <x-input name="address" label="Alamat Satuan" wire:model="address" placeholder="Jl. Raya Kesatrian No. 1, Malang" required />
                         @error('address') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
                     </div>
 
-                    <div>
-                        <x-input name="bankName" label="Nama Bank Settlement (Opsional)" wire:model="bankName" placeholder="BRI / Mandiri" />
-                    </div>
-
-                    <div>
-                        <x-input name="bankAccountNumber" label="Nomor Rekening Settlement (Opsional)" wire:model="bankAccountNumber" />
-                    </div>
+                    <x-input name="bankName" label="Bank Settlement (Opsional)" wire:model="bankName" placeholder="BRI / Mandiri" />
+                    <x-input name="bankAccountNumber" label="No. Rekening (Opsional)" wire:model="bankAccountNumber" />
                 </div>
 
-                {{-- Bagian Akun Admin Koperasi Perdana --}}
-                <div class="border-t border-slate-200 pt-4 dark:border-slate-800">
-                    <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500">Akun Admin Koperasi Perdana</h3>
+                {{-- Admin Koperasi Perdana --}}
+                <div class="border-t border-slate-100 pt-4 dark:border-slate-800">
+                    <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Admin Koperasi Perdana</p>
                     <div class="mt-3 grid grid-cols-1 gap-4 md:grid-cols-3">
                         <div>
-                            <x-input name="adminName" label="Nama Admin Koperasi" wire:model="adminName" placeholder="Kapten Budi Santoso" required />
+                            <x-input name="adminName" label="Nama Admin" wire:model="adminName" placeholder="Kapten Budi Santoso" required />
                             @error('adminName') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
                         </div>
 
                         <div>
-                            <x-input name="adminEmail" label="Surel Login Admin" type="email" wire:model="adminEmail" placeholder="admin.yonif502@koperasi.id" required />
+                            <x-input name="adminEmail" label="Surel Login" type="email" wire:model="adminEmail" placeholder="admin.yonif502@koperasi.id" required />
                             @error('adminEmail') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
                         </div>
 
                         <div>
-                            <x-input name="adminPassword" label="Kata Sandi Awal (min. 8 karakter)" type="password" wire:model="adminPassword" required />
+                            <x-input name="adminPassword" label="Kata Sandi (min. 8)" type="password" wire:model="adminPassword" required />
                             @error('adminPassword') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
                         </div>
                     </div>
                 </div>
 
-                {{-- Bagian Override Xendit (Opsional & Terenkripsi) --}}
-                <div class="border-t border-slate-200 pt-4 dark:border-slate-800">
-                    <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500">Override Xendit Per Koperasi (Opsional — Kosongkan untuk Default Pusat)</h3>
+                {{-- Override Xendit (Opsional) --}}
+                <div class="border-t border-slate-100 pt-4 dark:border-slate-800">
+                    <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Override Xendit Unit (Opsional)</p>
                     <div class="mt-3 grid grid-cols-1 gap-4 md:grid-cols-3">
-                        <x-input name="gatewayMerchantId" label="Xendit Business / Merchant ID" wire:model="gatewayMerchantId" />
-                        <x-input name="xenditSecretKey" label="Xendit Secret API Key" type="password" wire:model="xenditSecretKey" />
-                        <x-input name="xenditWebhookToken" label="Xendit Webhook Callback Token" type="password" wire:model="xenditWebhookToken" />
+                        <x-input name="gatewayMerchantId" label="Merchant ID" wire:model="gatewayMerchantId" />
+                        <x-input name="xenditSecretKey" label="Secret API Key" type="password" wire:model="xenditSecretKey" />
+                        <x-input name="xenditWebhookToken" label="Webhook Token" type="password" wire:model="xenditWebhookToken" />
                     </div>
                 </div>
 
-                <div class="flex flex-wrap justify-end gap-2">
+                <div class="flex justify-end gap-2 pt-1">
                     <x-button type="button" variant="secondary" wire:click="toggleCreateForm">Batal</x-button>
-                    <x-button type="submit">Simpan &amp; Aktifkan Koperasi</x-button>
+                    <x-button type="submit">Simpan &amp; Aktifkan</x-button>
                 </div>
             </form>
         </section>
     @endif
 
-    {{-- Form Edit Profil & Konfigurasi Xendit --}}
+    {{-- Form Ubah Profil & Gateway Unit --}}
     @if ($editingId !== null)
-        <section class="rounded-xl border border-amber-300 bg-white p-6 dark:border-amber-700 dark:bg-slate-900">
-            <h2 class="text-base font-bold">Ubah Profil &amp; Konfigurasi Pembayaran Unit Koperasi</h2>
-            <p class="mt-1 text-xs text-slate-500">
-                Biarkan kolom kredensial Xendit kosong jika tidak ingin mengganti nilai tersimpan, atau centang opsi reset untuk kembali ke akun Xendit Sandbox terpusat.
-            </p>
+        <section class="rounded-2xl border border-amber-300/80 bg-white p-6 shadow-xs dark:border-amber-700/60 dark:bg-slate-900">
+            <div class="flex items-center justify-between gap-2 border-b border-slate-100 pb-3 dark:border-slate-800">
+                <h2 class="text-sm font-bold text-slate-900 dark:text-white">Ubah Profil &amp; Gateway Unit</h2>
+                <button type="button" wire:click="cancelEdit" class="text-xs font-semibold text-slate-400 hover:text-slate-700">Tutup ✕</button>
+            </div>
 
-            <form wire:submit="saveEdit" class="mt-4 space-y-4">
+            <form wire:submit="saveEdit" class="mt-5 space-y-4">
                 <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
                     <div>
-                        <x-input name="editName" label="Nama Resmi Koperasi" wire:model="editName" required />
+                        <x-input name="editName" label="Nama Koperasi" wire:model="editName" required />
                         @error('editName') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
                     </div>
 
                     <div>
-                        <x-input name="editEmail" label="Surel Resmi Koperasi" type="email" wire:model="editEmail" />
+                        <x-input name="editEmail" label="Surel Resmi" type="email" wire:model="editEmail" />
                         @error('editEmail') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
                     </div>
 
-                    <div>
-                        <x-input name="editPhone" label="Nomor Telepon" wire:model="editPhone" />
-                    </div>
+                    <x-input name="editPhone" label="Telepon" wire:model="editPhone" />
 
                     <div class="grid grid-cols-2 gap-3">
                         <x-input name="editOpenTime" label="Jam Buka (WIB)" type="time" wire:model="editOpenTime" required />
@@ -486,35 +482,25 @@ new class extends Component
                         @error('editAddress') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
                     </div>
 
-                    <div>
-                        <x-input name="editBankName" label="Nama Bank Settlement" wire:model="editBankName" />
-                    </div>
-
-                    <div>
-                        <x-input name="editBankAccountNumber" label="Nomor Rekening Settlement" wire:model="editBankAccountNumber" />
-                    </div>
-
-                    <div>
-                        <x-input name="editGatewayMerchantId" label="Ganti Xendit Merchant ID (Opsional)" wire:model="editGatewayMerchantId" />
-                    </div>
-
-                    <div>
-                        <x-input name="editXenditSecretKey" label="Ganti Xendit Secret Key (Opsional)" type="password" wire:model="editXenditSecretKey" />
-                    </div>
-
-                    <div class="md:col-span-2">
-                        <x-input name="editXenditWebhookToken" label="Ganti Xendit Webhook Token (Opsional)" type="password" wire:model="editXenditWebhookToken" />
-                    </div>
-
-                    <div class="md:col-span-2">
-                        <label class="inline-flex min-h-11 items-center gap-2 text-sm text-amber-800 dark:text-amber-300">
-                            <input type="checkbox" wire:model="resetCustomGateway" class="rounded border-slate-300" />
-                            <span>Hapus override kredensial koperasi &amp; gunakan Xendit Sandbox terpusat (.env)</span>
-                        </label>
-                    </div>
+                    <x-input name="editBankName" label="Bank Settlement" wire:model="editBankName" />
+                    <x-input name="editBankAccountNumber" label="No. Rekening" wire:model="editBankAccountNumber" />
                 </div>
 
-                <div class="flex flex-wrap justify-end gap-2">
+                <div class="border-t border-slate-100 pt-4 dark:border-slate-800">
+                    <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Override Xendit (Kosongkan jika tetap)</p>
+                    <div class="mt-3 grid grid-cols-1 gap-4 md:grid-cols-3">
+                        <x-input name="editGatewayMerchantId" label="Merchant ID" wire:model="editGatewayMerchantId" />
+                        <x-input name="editXenditSecretKey" label="Secret Key" type="password" wire:model="editXenditSecretKey" />
+                        <x-input name="editXenditWebhookToken" label="Webhook Token" type="password" wire:model="editXenditWebhookToken" />
+                    </div>
+
+                    <label class="mt-3 inline-flex min-h-10 items-center gap-2 text-xs font-medium text-amber-800 dark:text-amber-300">
+                        <input type="checkbox" wire:model="resetCustomGateway" class="rounded border-slate-300 text-brand-900" />
+                        <span>Reset override &amp; gunakan Xendit Pusat (.env)</span>
+                    </label>
+                </div>
+
+                <div class="flex justify-end gap-2 pt-1">
                     <x-button type="button" variant="secondary" wire:click="cancelEdit">Batal</x-button>
                     <x-button type="submit">Simpan Perubahan</x-button>
                 </div>
@@ -523,67 +509,73 @@ new class extends Component
     @endif
 
     {{-- Tabel Daftar Unit Koperasi --}}
-    <section class="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-        <h2 class="text-base font-bold">Daftar Unit Koperasi ({{ $this->koperasis->count() }})</h2>
-        <div class="mt-3 overflow-x-auto">
-            <table class="w-full min-w-[54rem] text-left text-sm">
-                <thead class="border-b border-slate-200 text-xs uppercase text-slate-500 dark:border-slate-800">
+    <section class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+        <div class="flex items-center justify-between gap-2">
+            <h2 class="text-sm font-bold text-slate-900 dark:text-white">Daftar Unit Koperasi</h2>
+            <span class="text-xs text-slate-400 tabular-nums">{{ $this->koperasis->count() }} unit</span>
+        </div>
+
+        <div class="mt-4 overflow-x-auto">
+            <table class="w-full min-w-[54rem] text-left text-xs">
+                <thead class="border-b border-slate-100 text-[11px] uppercase tracking-wider text-slate-400 dark:border-slate-800">
                     <tr>
-                        <th class="py-2 pe-3">Unit Koperasi</th>
-                        <th class="py-2 pe-3">Kontak &amp; Jam Buka</th>
-                        <th class="py-2 pe-3">Mode Pembayaran Xendit</th>
-                        <th class="py-2 pe-3 text-right">Staf Aktif</th>
-                        <th class="py-2 pe-3">Status</th>
-                        <th class="py-2 text-right">Aksi</th>
+                        <th class="pb-2.5 pe-3 font-semibold">Unit</th>
+                        <th class="pb-2.5 pe-3 font-semibold">Kontak &amp; Operasional</th>
+                        <th class="pb-2.5 pe-3 font-semibold">Gateway</th>
+                        <th class="pb-2.5 pe-3 text-right font-semibold">Staf</th>
+                        <th class="pb-2.5 pe-3 font-semibold">Status</th>
+                        <th class="pb-2.5 text-right font-semibold">Aksi</th>
                     </tr>
                 </thead>
-                <tbody class="divide-y divide-slate-200 dark:divide-slate-800">
+                <tbody class="divide-y divide-slate-100 dark:divide-slate-800/80">
                     @forelse ($this->koperasis as $kop)
                         @php($creds = is_array($kop->gateway_credentials) ? $kop->gateway_credentials : [])
                         @php($hasCustomXendit = ! empty($creds['xendit_secret_key']))
-                        <tr wire:key="kop-row-{{ $kop->id }}">
-                            <td class="py-3 pe-3">
-                                <p class="font-bold">{{ $kop->name }}</p>
-                                <p class="font-mono text-xs text-slate-500">/k/{{ $kop->slug }}</p>
+                        <tr wire:key="kop-row-{{ $kop->id }}" class="transition hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                            <td class="py-3.5 pe-3">
+                                <p class="text-sm font-bold text-slate-900 dark:text-white">{{ $kop->name }}</p>
+                                <p class="font-mono text-[11px] text-slate-400">/k/{{ $kop->slug }}</p>
                             </td>
-                            <td class="py-3 pe-3">
-                                <p class="text-xs text-slate-700 dark:text-slate-300">{{ $kop->address }}</p>
-                                <p class="font-mono text-xs text-slate-500">
+                            <td class="py-3.5 pe-3">
+                                <p class="text-slate-700 dark:text-slate-300">{{ $kop->address }}</p>
+                                <p class="mt-0.5 font-mono text-[11px] text-slate-400">
                                     {{ substr((string) $kop->open_time, 0, 5) }}–{{ substr((string) $kop->close_time, 0, 5) }} WIB
                                     @if ($kop->email) · {{ $kop->email }} @endif
                                     @if ($kop->phone) · {{ $kop->phone }} @endif
                                 </p>
                             </td>
-                            <td class="py-3 pe-3 text-xs">
+                            <td class="py-3.5 pe-3">
                                 @if ($hasCustomXendit)
-                                    <span class="inline-flex rounded-full bg-amber-100 px-2.5 py-0.5 font-semibold text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
-                                        Override Koperasi
+                                    <span class="inline-flex rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-700 ring-1 ring-inset ring-amber-600/20 dark:bg-amber-950/40 dark:text-amber-300">
+                                        Override Unit
                                     </span>
                                 @else
-                                    <span class="inline-flex rounded-full bg-emerald-100 px-2.5 py-0.5 font-semibold text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300">
-                                        Default Xendit Pusat
+                                    <span class="inline-flex rounded-full bg-brand-50 px-2.5 py-0.5 text-[11px] font-semibold text-brand-800 ring-1 ring-inset ring-brand-700/15 dark:bg-brand-900/40 dark:text-brand-300">
+                                        Xendit Pusat
                                     </span>
                                 @endif
                             </td>
-                            <td class="py-3 pe-3 text-right font-semibold">{{ $kop->active_staff_count }}</td>
-                            <td class="py-3 pe-3">
+                            <td class="py-3.5 pe-3 text-right font-bold text-slate-800 tabular-nums dark:text-slate-200">
+                                {{ $kop->active_staff_count }}
+                            </td>
+                            <td class="py-3.5 pe-3">
                                 <x-status-badge :status="$kop->status === 'active' ? 'active' : 'inactive'">
-                                    {{ strtoupper($kop->status) }}
+                                    {{ $kop->status === 'active' ? 'Aktif' : 'Nonaktif' }}
                                 </x-status-badge>
                             </td>
-                            <td class="py-3 text-right">
-                                <div class="inline-flex flex-wrap justify-end gap-2">
+                            <td class="py-3.5 text-right">
+                                <div class="inline-flex items-center gap-1.5">
                                     <button
                                         type="button"
                                         wire:click="startEdit({{ $kop->id }})"
-                                        class="min-h-11 rounded-lg border border-slate-300 px-3 text-xs font-semibold hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+                                        class="min-h-9 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                                     >
                                         Ubah
                                     </button>
                                     <button
                                         type="button"
                                         wire:click="toggleStatus({{ $kop->id }})"
-                                        class="min-h-11 rounded-lg border border-slate-300 px-3 text-xs font-semibold hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+                                        class="min-h-9 rounded-lg border px-3 text-xs font-semibold transition {{ $kop->status === 'active' ? 'border-red-200 bg-red-50/70 text-red-700 hover:bg-red-100 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-400' : 'border-emerald-200 bg-emerald-50/70 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-400' }}"
                                     >
                                         {{ $kop->status === 'active' ? 'Tangguhkan' : 'Aktifkan' }}
                                     </button>
@@ -593,10 +585,7 @@ new class extends Component
                     @empty
                         <tr>
                             <td colspan="6" class="py-6">
-                                <x-empty-state
-                                    title="Belum ada unit koperasi terdaftar"
-                                    description="Klik tombol Tambah Unit Koperasi untuk mendaftarkan satuan pertama."
-                                />
+                                <x-empty-state title="Belum ada unit koperasi" description="Klik + Unit Baru untuk mendaftarkan satuan pertama." />
                             </td>
                         </tr>
                     @endforelse
