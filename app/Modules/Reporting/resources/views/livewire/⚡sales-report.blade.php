@@ -1,5 +1,26 @@
 <?php
 
+/**
+ * ============================================================================
+ * KOMPONEN LIVEWIRE: LAPORAN PENJUALAN KOPERASI (`reporting::sales-report`)
+ * ============================================================================
+ * Fungsi:
+ *   Antarmuka pelaporan keuangan real-time khusus Admin Koperasi (`UC-16`):
+ *   1. Filter rentang tanggal WIB (dengan preset cepat: Hari Ini, 7 Hari, Bulan Ini)
+ *      dan filter kanal (`Semua`, `POS Saja`, `Online Saja`).
+ *   2. 4 Kartu Ringkasan: Total Omzet, Penjualan POS, Laba Kotor POS (beserta HPP),
+ *      dan Penjualan Online (beserta rincian PPN & biaya layanan nasional).
+ *   3. Tabel 10 Produk Terlaris dan daftar rincian transaksi gabungan.
+ *   4. Tautan langsung ke ekspor CSV (Excel UTF-8 BOM) & Cetak / PDF yang selalu
+ *      tersinkronisasi dengan filter aktif saat ini.
+ *
+ * Korelasi:
+ *   - Layanan domain : `App\Modules\Reporting\Services\KoperasiSalesReportService`.
+ *   - Rute ekspor    : `koperasi.reports.export.csv` & `koperasi.reports.export.pdf`.
+ *   - Keamanan       : Otorisasi khusus Admin Koperasi + pemulihan `KoperasiContext`.
+ * ============================================================================
+ */
+
 use App\Models\Koperasi;
 use App\Models\User;
 use App\Modules\Reporting\Services\KoperasiSalesReportService;
@@ -31,6 +52,9 @@ new class extends Component
         $this->endDate = now($tz)->format('Y-m-d');
     }
 
+    /**
+     * Penjaga otorisasi khusus Admin Koperasi & pemulihan `KoperasiContext`.
+     */
     public function booted(): void
     {
         $user = Auth::guard('web')->user();
@@ -45,6 +69,9 @@ new class extends Component
         app(KoperasiContext::class)->set(Koperasi::query()->findOrFail($this->koperasiId));
     }
 
+    /**
+     * Menerapkan rentang tanggal preset cepat berbasis zona waktu WIB.
+     */
     public function applyPreset(string $preset): void
     {
         $tz = (string) config('app.display_timezone', 'Asia/Jakarta');
@@ -62,19 +89,19 @@ new class extends Component
         }
 
         $this->resetErrorBag('dateRange');
-        unset($this->report);
+        unset($this->report, $this->exportParams);
     }
 
     public function updatedStartDate(): void
     {
         $this->normalizeDateRange();
-        unset($this->report);
+        unset($this->report, $this->exportParams);
     }
 
     public function updatedEndDate(): void
     {
         $this->normalizeDateRange();
-        unset($this->report);
+        unset($this->report, $this->exportParams);
     }
 
     public function updatedChannel(): void
@@ -83,10 +110,12 @@ new class extends Component
             $this->channel = 'all';
         }
 
-        unset($this->report);
+        unset($this->report, $this->exportParams);
     }
 
     /**
+     * Hasil laporan penjualan lengkap dari `KoperasiSalesReportService`.
+     *
      * @return array<string, mixed>
      */
     #[Computed]
@@ -104,6 +133,8 @@ new class extends Component
     }
 
     /**
+     * Parameter query yang dikirim ke tautan ekspor CSV & Cetak/PDF agar identik dengan filter layar.
+     *
      * @return array{koperasi: string, start: string, end: string, channel: string}
      */
     #[Computed]
@@ -242,14 +273,14 @@ new class extends Component
         </div>
     </section>
 
-    {{-- Kartu Ringkasan --}}
+    {{-- 4 Kartu Ringkasan Keuangan --}}
     <section class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div class="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
             <p class="text-xs font-semibold uppercase tracking-wider text-slate-500">Total Omzet</p>
             <p class="mt-2 text-2xl font-extrabold" data-test="report-total-sales">
                 Rp {{ number_format((int) $summary['total_sales'], 0, ',', '.') }}
             </p>
-            <p class="mt-1 text-xs text-slate-500">{{ $summary['total_transactions'] }} transaksi sah</p>
+            <p class="mt-1 text-xs text-slate-500">{{ (int) $summary['total_transactions'] }} transaksi sah</p>
         </div>
 
         <div class="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
@@ -257,7 +288,7 @@ new class extends Component
             <p class="mt-2 text-2xl font-extrabold">
                 Rp {{ number_format((int) $summary['pos_sales'], 0, ',', '.') }}
             </p>
-            <p class="mt-1 text-xs text-slate-500">{{ $summary['pos_transactions'] }} transaksi POS</p>
+            <p class="mt-1 text-xs text-slate-500">{{ (int) $summary['pos_transactions'] }} transaksi POS</p>
         </div>
 
         <div class="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
@@ -273,11 +304,16 @@ new class extends Component
             <p class="mt-2 text-2xl font-extrabold">
                 Rp {{ number_format((int) $summary['online_sales'], 0, ',', '.') }}
             </p>
-            <p class="mt-1 text-xs text-slate-500">{{ $summary['online_transactions'] }} pesanan online</p>
+            <p class="mt-1 text-xs text-slate-500">
+                {{ (int) $summary['online_transactions'] }} pesanan · PPN Rp {{ number_format((int) $summary['online_tax'], 0, ',', '.') }}
+                @if ((int) $summary['online_fee'] > 0)
+                    · Biaya Rp {{ number_format((int) $summary['online_fee'], 0, ',', '.') }}
+                @endif
+            </p>
         </div>
     </section>
 
-    {{-- Produk Terlaris --}}
+    {{-- 10 Produk Terlaris --}}
     <section class="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
         <h2 class="text-base font-bold">10 Produk Terlaris</h2>
         <div class="mt-3 overflow-x-auto">
@@ -293,7 +329,7 @@ new class extends Component
                     @forelse ($topProducts as $item)
                         <tr>
                             <td class="py-2.5 pe-4 font-medium">{{ $item['product_name'] }}</td>
-                            <td class="py-2.5 pe-4 text-right font-semibold">{{ $item['quantity'] }}</td>
+                            <td class="py-2.5 pe-4 text-right font-semibold">{{ (int) $item['quantity'] }}</td>
                             <td class="py-2.5 text-right font-bold">Rp {{ number_format((int) $item['revenue'], 0, ',', '.') }}</td>
                         </tr>
                     @empty
@@ -306,7 +342,7 @@ new class extends Component
         </div>
     </section>
 
-    {{-- Rincian Transaksi --}}
+    {{-- Rincian Transaksi Gabungan --}}
     <section class="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
         <h2 class="text-base font-bold">Rincian Transaksi ({{ count($transactions) }})</h2>
         <div class="mt-3 overflow-x-auto">
@@ -333,7 +369,7 @@ new class extends Component
                                 </x-status-badge>
                             </td>
                             <td class="py-2.5 pe-3">{{ $row['payment_method'] }}</td>
-                            <td class="py-2.5 pe-3 uppercase text-xs">{{ $row['status'] }}</td>
+                            <td class="py-2.5 pe-3 text-xs uppercase">{{ $row['status'] }}</td>
                             <td class="py-2.5 pe-3">{{ $row['actor_name'] }}</td>
                             <td class="py-2.5 text-right font-bold">Rp {{ number_format((int) $row['total_amount'], 0, ',', '.') }}</td>
                         </tr>
