@@ -5,14 +5,12 @@
  * KOMPONEN LIVEWIRE: RIWAYAT PESANAN PELANGGAN (`ordering::customer-orders`)
  * ============================================================================
  * Fungsi:
- *   Menampilkan seluruh riwayat pesanan online milik pelanggan yang sedang login
- *   lintas seluruh unit koperasi, dilengkapi filter status, pencarian nomor
- *   pesanan, dan paginasi.
+ *   Menampilkan riwayat pesanan online milik pelanggan lintas unit koperasi
+ *   dengan pencarian nomor pesanan, filter status, dan paginasi.
  *
  * Korelasi:
- *   - Tabel & Model : `orders` (tanpa global scope koperasi, difilter ketat `customer_id`),
- *                     relasi `koperasi` & `items` (bebas N+1 via eager loading).
- *   - Navigasi      : Setiap kartu pesanan mengarah ke `customer.orders.show`.
+ *   - Tabel & Model : `orders` (filter ketat `customer_id`, bebas N+1).
+ *   - Navigasi      : `customer.orders.show`.
  * ============================================================================
  */
 
@@ -52,11 +50,7 @@ new class extends Component
         $this->resetPage();
     }
 
-    /**
-     * Daftar pesanan milik pelanggan saat ini (terurut terbaru, bebas N+1).
-     *
-     * @return LengthAwarePaginator<int, Order>
-     */
+    /** @return LengthAwarePaginator<int, Order> */
     #[Computed]
     public function orders(): LengthAwarePaginator
     {
@@ -83,36 +77,41 @@ new class extends Component
 <div class="space-y-6">
     <div class="flex flex-wrap items-center justify-between gap-3">
         <div>
-            <h1 class="text-2xl font-extrabold text-slate-900 dark:text-white">Pesanan Saya</h1>
-            <p class="mt-0.5 text-sm text-slate-500">Pantau status pembayaran QRIS dan kesiapan pengambilan pesanan Anda di loket koperasi.</p>
+            <h1 class="text-xl font-extrabold tracking-tight text-slate-900 sm:text-2xl dark:text-white">Pesanan Saya</h1>
+            <p class="mt-0.5 text-xs text-slate-500">Status pembayaran QRIS &amp; pengambilan loket</p>
         </div>
 
         <a
             href="{{ route('customer.landing') }}"
-            class="inline-flex min-h-11 items-center rounded-lg bg-slate-900 px-4 text-xs font-bold text-white hover:bg-slate-800 dark:bg-white dark:text-slate-900"
+            class="inline-flex min-h-10 items-center rounded-xl bg-brand-900 px-4 text-xs font-bold text-white shadow-xs hover:bg-brand-800 dark:bg-brand-500 dark:text-brand-950"
         >
-            + Belanja Lagi
+            + Belanja
         </a>
     </div>
 
-    {{-- Filter Status & Pencarian Nomor Pesanan --}}
-    <section class="grid grid-cols-1 gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:grid-cols-2 dark:border-slate-800 dark:bg-slate-900">
-        <input
-            type="search"
-            wire:model.live.debounce.300ms="search"
-            placeholder="Cari nomor pesanan (mis. ORD-...)…"
-            class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm focus:border-slate-900 focus:outline-none dark:border-slate-700 dark:bg-slate-800"
-        />
+    {{-- Pencarian & Filter Status --}}
+    <section class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div class="relative">
+            <svg class="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
+            </svg>
+            <input
+                type="search"
+                wire:model.live.debounce.300ms="search"
+                placeholder="Cari nomor pesanan…"
+                class="min-h-11 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-3.5 text-sm shadow-2xs focus:border-brand-700 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+            />
+        </div>
 
         <select
             wire:model.live="statusFilter"
-            class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm focus:border-slate-900 focus:outline-none dark:border-slate-700 dark:bg-slate-800"
+            class="min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3.5 text-sm shadow-2xs focus:border-brand-700 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
         >
-            <option value="">Semua Status Pesanan</option>
-            <option value="pending_payment">Menunggu Pembayaran QRIS</option>
-            <option value="paid">Sudah Dibayar</option>
-            <option value="processing">Sedang Disiapkan</option>
-            <option value="ready">Siap Diambil di Loket</option>
+            <option value="">Semua Status</option>
+            <option value="pending_payment">Belum Bayar</option>
+            <option value="paid">Dibayar</option>
+            <option value="processing">Disiapkan</option>
+            <option value="ready">Siap Diambil</option>
             <option value="completed">Selesai</option>
             <option value="cancelled">Dibatalkan</option>
         </select>
@@ -123,19 +122,19 @@ new class extends Component
         @forelse ($this->orders as $order)
             @php
                 [$badgeStatus, $statusText] = match ($order->status) {
-                    'pending_payment' => ['pending', 'MENUNGGU BAYAR'],
-                    'paid' => ['active', 'DIBAYAR'],
-                    'processing' => ['pending', 'DISIAPKAN'],
-                    'ready' => ['active', 'SIAP DIAMBIL'],
-                    'completed' => ['active', 'SELESAI'],
-                    'cancelled' => ['inactive', 'DIBATALKAN'],
+                    'pending_payment' => ['pending', 'Belum Bayar'],
+                    'paid' => ['active', 'Dibayar'],
+                    'processing' => ['pending', 'Disiapkan'],
+                    'ready' => ['active', 'Siap Ambil'],
+                    'completed' => ['active', 'Selesai'],
+                    'cancelled' => ['inactive', 'Batal'],
                     default => ['default', strtoupper((string) $order->status)],
                 };
             @endphp
 
             <article
                 wire:key="cust-order-{{ $order->id }}"
-                class="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 transition hover:border-slate-400 sm:flex-row sm:items-center dark:border-slate-800 dark:bg-slate-900 dark:hover:border-slate-600"
+                class="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs transition hover:border-brand-300 sm:flex-row sm:items-center dark:border-slate-800 dark:bg-slate-900 dark:hover:border-brand-700"
             >
                 <div class="space-y-1">
                     <div class="flex flex-wrap items-center gap-2">
@@ -143,20 +142,20 @@ new class extends Component
                         <x-status-badge :status="$badgeStatus">{{ $statusText }}</x-status-badge>
                     </div>
 
-                    <p class="text-sm font-semibold text-slate-700 dark:text-slate-300">
+                    <p class="text-xs font-semibold text-slate-700 dark:text-slate-300">
                         {{ $order->koperasi?->name ?? 'Unit Koperasi' }}
                     </p>
 
-                    <p class="font-mono text-xs text-slate-500">
+                    <p class="font-mono text-[11px] text-slate-400">
                         {{ optional($order->created_at)?->setTimezone(config('app.display_timezone', 'Asia/Jakarta'))->format('d M Y, H:i') }} WIB
-                        · {{ (int) ($order->items_count ?? 0) }} jenis barang
+                        · {{ (int) ($order->items_count ?? 0) }} item
                     </p>
                 </div>
 
                 <div class="flex items-center justify-between gap-4 sm:justify-end">
                     <div class="text-left sm:text-right">
-                        <p class="text-xs text-slate-500">Total Bayar</p>
-                        <p class="text-base font-extrabold text-slate-900 dark:text-white">
+                        <p class="text-[11px] text-slate-400">Total</p>
+                        <p class="text-base font-extrabold text-slate-900 tabular-nums dark:text-white">
                             Rp {{ number_format((int) $order->total_amount, 0, ',', '.') }}
                         </p>
                     </div>
@@ -164,22 +163,17 @@ new class extends Component
                     <a
                         href="{{ route('customer.orders.show', ['orderNumber' => $order->order_number]) }}"
                         @class([
-                            'inline-flex min-h-11 items-center rounded-lg px-4 text-xs font-bold transition',
-                            'bg-slate-900 text-white hover:bg-slate-800 dark:bg-white dark:text-slate-900' => $order->status === 'pending_payment' || $order->status === 'ready',
-                            'border border-slate-300 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800' => ! in_array($order->status, ['pending_payment', 'ready'], true),
+                            'inline-flex min-h-10 items-center rounded-xl px-4 text-xs font-bold transition',
+                            'bg-brand-900 text-white shadow-2xs hover:bg-brand-800 dark:bg-brand-500 dark:text-brand-950' => in_array($order->status, ['pending_payment', 'ready'], true),
+                            'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200' => ! in_array($order->status, ['pending_payment', 'ready'], true),
                         ])
                     >
-                        {{ $order->status === 'pending_payment' ? 'Bayar QRIS →' : 'Lihat Detail' }}
+                        {{ $order->status === 'pending_payment' ? 'Bayar QRIS →' : 'Detail' }}
                     </a>
                 </div>
             </article>
         @empty
-            <div class="rounded-2xl border border-slate-200 bg-white p-8 dark:border-slate-800 dark:bg-slate-900">
-                <x-empty-state
-                    title="Belum ada pesanan"
-                    description="Anda belum memiliki pesanan online yang cocok dengan filter saat ini."
-                />
-            </div>
+            <x-empty-state title="Belum ada pesanan" description="Pesanan online Anda akan muncul di sini." />
         @endforelse
     </section>
 
