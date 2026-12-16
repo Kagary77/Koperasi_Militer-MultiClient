@@ -2,24 +2,26 @@
 
 namespace Database\Seeders;
 
-use App\Models\User;
-use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
 
+/**
+ * ============================================================================
+ * ORKESTRATOR SEEDER UTAMA (database/seeders/DatabaseSeeder.php)
+ * ============================================================================
+ * Fungsi:
+ *   Menjalankan hanya data master wajib aplikasi secara bersih tanpa menyisipkan
+ *   data dummy (koperasi fiktif, produk palsu, maupun akun pelanggan palsu).
+ * ============================================================================
+ */
 class DatabaseSeeder extends Seeder
 {
-    use WithoutModelEvents;
-
-    /**
-     * Seed the application's database.
-     */
     public function run(): void
     {
-        // User::factory(10)->create();
-
-        User::factory()->create([
-            'name' => 'Test User',
-            'email' => 'test@example.com',
+        $this->call([
+            GlobalSettingSeeder::class,
+            UnitSeeder::class,
+            MasterCategorySeeder::class,
+            SuperAdminSeeder::class,
         ]);
     }
 }

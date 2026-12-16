@@ -1,5 +1,23 @@
 <?php
 
+/**
+ * ============================================================================
+ * KONFIGURASI LARAVEL FORTIFY — PORTAL INTERNAL STAF (config/fortify.php)
+ * ============================================================================
+ * Fungsi:
+ *   Mengatur autentikasi guard `web` khusus staf internal (Super Admin Pusat,
+ *   Admin Koperasi, dan Kasir), termasuk reset kata sandi, 2FA/MFA, dan Passkeys.
+ *
+ * Catatan Keamanan Produksi:
+ *   - `Features::registration()` sengaja dinonaktifkan agar pengunjung publik
+ *     tidak dapat mendaftarkan akun staf melalui rute `/register`.
+ *   - Pembuatan akun staf dilakukan secara eksklusif oleh Super Admin Pusat
+ *     (Admin Koperasi perdana) dan Admin Koperasi (Kasir/staf unit).
+ *   - Pendaftaran mandiri anggota/pelanggan menggunakan rute terpisah
+ *     `/pelanggan/daftar` pada guard `customer`.
+ * ============================================================================
+ */
+
 use Laravel\Fortify\Features;
 
 return [
@@ -69,7 +87,7 @@ return [
     |
     | Here you may configure the path where users will get redirected during
     | authentication or password reset when the operations are successful
-    | and the user is authenticated. You are free to change this value.
+    | and the user is authenticated. You may change this value.
     |
     */
 
@@ -161,7 +179,8 @@ return [
     */
 
     'features' => [
-        Features::registration(),
+        // Registrasi publik staf (/register) dinonaktifkan agar akun staf hanya dibuat oleh Pusat/Admin Koperasi.
+        // Features::registration(),
         Features::resetPasswords(),
         Features::emailVerification(),
         Features::twoFactorAuthentication([

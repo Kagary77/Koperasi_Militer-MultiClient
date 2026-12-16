@@ -1,5 +1,20 @@
 <?php
 
+/**
+ * ============================================================================
+ * REGISTRASI SERVICE PROVIDER APLIKASI (bootstrap/providers.php)
+ * ============================================================================
+ * Fungsi:
+ *   Mendaftarkan seluruh ServiceProvider modul domain dan penyedia layanan inti
+ *   Laravel/Fortify saat aplikasi melakukan bootstrap.
+ *
+ * Korelasi:
+ *   - 6 ModuleServiceProvider (Catalog, Ordering, Payments, Pos, Pusat, Reporting)
+ *     otomatis mendaftarkan namespace view, komponen Livewire 4, serta rute per modul.
+ *   - FortifyServiceProvider mengatur aturan autentikasi internal (lockout, role, MFA).
+ * ============================================================================
+ */
+
 use App\Modules\Catalog\CatalogServiceProvider;
 use App\Modules\Ordering\OrderingServiceProvider;
 use App\Modules\Payments\PaymentsServiceProvider;
@@ -10,14 +25,15 @@ use App\Providers\AppServiceProvider;
 use App\Providers\FortifyServiceProvider;
 
 return [
-    AppServiceProvider::class,
-    FortifyServiceProvider::class,
-
-    // Modular monolith — 6 bounded contexts sesuai SRS v3.2
-    PusatServiceProvider::class,
+    // Modul Domain Bisnis (Arsitektur Modular)
     CatalogServiceProvider::class,
-    PosServiceProvider::class,
     OrderingServiceProvider::class,
     PaymentsServiceProvider::class,
+    PosServiceProvider::class,
+    PusatServiceProvider::class,
     ReportingServiceProvider::class,
+
+    // Penyedia Layanan Inti & Autentikasi
+    AppServiceProvider::class,
+    FortifyServiceProvider::class,
 ];

@@ -2,49 +2,40 @@
 
 namespace App\Providers;
 
-use Carbon\CarbonImmutable;
-use Illuminate\Support\Facades\Date;
-use Illuminate\Support\Facades\DB;
+use App\Support\Tenancy\KoperasiContext;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
-use Illuminate\Validation\Rules\Password;
 
+/**
+ * ============================================================================
+ * SERVICE PROVIDER UTAMA APLIKASI (app/Providers/AppServiceProvider.php)
+ * ============================================================================
+ * Fungsi:
+ *   1. Mendaftarkan `KoperasiContext` sebagai scoped singleton per request/job
+ *      untuk menjamin isolasi multi-tenant yang aman.
+ *   2. Mengaktifkan pencegahan N+1 query (`preventLazyLoading`) saat local/testing.
+ *   3. Memaksa skema URL `https` di lingkungan produksi (Railway) agar seluruh
+ *      aset Vite, signed URL verifikasi surel, dan endpoint Livewire konsisten HTTPS.
+ * ============================================================================
+ */
 class AppServiceProvider extends ServiceProvider
 {
-    /**
-     * Register any application services.
-     */
     public function register(): void
     {
-        //
+        // Scoped: satu instance per request/job, otomatis di-reset pada lifecycle berikutnya.
+        $this->app->scoped(
+            KoperasiContext::class,
+            fn (): KoperasiContext => new KoperasiContext,
+        );
     }
 
-    /**
-     * Bootstrap any application services.
-     */
     public function boot(): void
     {
-        $this->configureDefaults();
-    }
+        Model::preventLazyLoading(! $this->app->isProduction());
 
-    /**
-     * Configure default behaviors for production-ready applications.
-     */
-    protected function configureDefaults(): void
-    {
-        Date::use(CarbonImmutable::class);
-
-        DB::prohibitDestructiveCommands(
-            app()->isProduction(),
-        );
-
-        Password::defaults(fn (): ?Password => app()->isProduction()
-            ? Password::min(12)
-                ->mixedCase()
-                ->letters()
-                ->numbers()
-                ->symbols()
-                ->uncompromised()
-            : null,
-        );
+        if ($this->app->isProduction()) {
+            URL::forceScheme('https');
+        }
     }
 }
