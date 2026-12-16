@@ -1,22 +1,23 @@
 {{--
 ============================================================================
-HALAMAN REGISTRASI PELANGGAN (resources/views/customer/auth/register.blade.php)
+HALAMAN REGISTRASI PELANGGAN (guard `customer` — SIKOPMAS)
 ============================================================================
 Fungsi:
-  Formulir pendaftaran mandiri anggota/pelanggan baru berbasis Email. Setelah
-  mendaftar, sistem otomatis mengirimkan tautan verifikasi surel via SMTP
-  (`VerifyCustomerEmailNotification`). Nomor telepon bersifat opsional.
+  Pendaftaran mandiri anggota baru berbasis surel. Setelah registrasi, sistem
+  otomatis mengirim tautan verifikasi surel via SMTP (`VerifyCustomerEmailNotification`).
 
 Korelasi:
-  - Controller : App\Http\Controllers\Customer\CustomerAuthController@showRegister / register
-  - Rute aksi  : POST /pelanggan/daftar (`customer.register.store`)
+  - Controller : `App\Http\Controllers\Customer\CustomerAuthController@showRegister / register`
+  - Rute aksi  : `POST /pelanggan/daftar` (`customer.register.store`)
 ============================================================================
 --}}
 
-<x-layouts.customer title="Daftar Akun Pelanggan">
-    <div class="mx-auto max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xs sm:p-8 dark:border-slate-800 dark:bg-slate-900">
-        <h1 class="text-xl font-extrabold text-slate-900 dark:text-white">Daftar Akun Pelanggan</h1>
-        <p class="mt-1 text-sm text-slate-500">Kami akan mengirimkan tautan verifikasi ke alamat surel Anda setelah pendaftaran.</p>
+<x-layouts.customer title="Daftar Akun">
+    <div class="mx-auto max-w-[26rem] rounded-2xl border border-slate-200/80 bg-white p-6 shadow-xs sm:p-7 dark:border-slate-800 dark:bg-slate-900">
+        <div class="text-center">
+            <h1 class="text-lg font-extrabold tracking-tight text-slate-900 dark:text-white">Daftar Akun Anggota</h1>
+            <p class="mt-0.5 text-xs text-slate-500">Tautan verifikasi dikirim otomatis ke surel Anda</p>
+        </div>
 
         <form method="POST" action="{{ route('customer.register.store') }}" class="mt-6 space-y-4">
             @csrf
@@ -27,7 +28,7 @@ Korelasi:
                     label="Nama Lengkap"
                     type="text"
                     value="{{ old('name') }}"
-                    placeholder="Contoh: Serka Budi Santoso"
+                    placeholder="Serka Budi Santoso"
                     autocomplete="name"
                     required
                     autofocus
@@ -38,7 +39,7 @@ Korelasi:
             <div>
                 <x-input
                     name="email"
-                    label="Alamat Surel Aktif"
+                    label="Surel Aktif"
                     type="email"
                     value="{{ old('email') }}"
                     placeholder="nama@email.com"
@@ -51,7 +52,7 @@ Korelasi:
             <div>
                 <x-input
                     name="phone"
-                    label="Nomor Telepon (Opsional)"
+                    label="Telepon (Opsional)"
                     type="tel"
                     value="{{ old('phone') }}"
                     placeholder="08xxxxxxxxxx"
@@ -60,33 +61,35 @@ Korelasi:
                 @error('phone') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
             </div>
 
-            <div>
-                <x-input
-                    name="password"
-                    label="Kata Sandi (Minimal 8 Karakter)"
-                    type="password"
-                    autocomplete="new-password"
-                    required
-                />
-                @error('password') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                    <x-input
+                        name="password"
+                        label="Kata Sandi (min. 8)"
+                        type="password"
+                        autocomplete="new-password"
+                        required
+                    />
+                    @error('password') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                </div>
+
+                <div>
+                    <x-input
+                        name="password_confirmation"
+                        label="Konfirmasi Sandi"
+                        type="password"
+                        autocomplete="new-password"
+                        required
+                    />
+                </div>
             </div>
 
-            <div>
-                <x-input
-                    name="password_confirmation"
-                    label="Konfirmasi Kata Sandi"
-                    type="password"
-                    autocomplete="new-password"
-                    required
-                />
-            </div>
-
-            <x-button type="submit" class="w-full">Daftar &amp; Kirim Verifikasi Surel</x-button>
+            <x-button type="submit" class="w-full">Daftar Sekarang</x-button>
         </form>
 
-        <p class="mt-6 border-t border-slate-200 pt-4 text-center text-sm text-slate-600 dark:border-slate-800 dark:text-slate-400">
+        <p class="mt-5 border-t border-slate-100 pt-4 text-center text-xs text-slate-500 dark:border-slate-800">
             Sudah punya akun?
-            <a href="{{ route('customer.login') }}" class="font-bold text-slate-900 underline dark:text-white">Masuk di sini</a>
+            <a href="{{ route('customer.login') }}" class="font-bold text-brand-800 hover:underline dark:text-brand-400">Masuk →</a>
         </p>
     </div>
 </x-layouts.customer>
