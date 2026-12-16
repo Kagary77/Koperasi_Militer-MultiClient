@@ -6,14 +6,14 @@
  * ============================================================================
  * Fungsi:
  *   Mengonfigurasi routing multi-portal (Pelanggan, Koperasi, Pusat), alias
- *   middleware keamanan internal & pelanggan, serta pengecualian CSRF khusus
- *   endpoint webhook server-to-server dari Xendit.
+ *   middleware keamanan internal & pelanggan, kepercayaan reverse proxy HTTPS
+ *   (Railway/Cloudflare), serta pengecualian CSRF khusus webhook Xendit.
  *
  * Korelasi:
- *   - Rute portal dimuat via App\Support\Routing\PortalRoutes.
+ *   - Rute portal dimuat via `App\Support\Routing\PortalRoutes`.
  *   - Middleware internal  : `role`, `koperasi`, `mfa` (guard `web`).
  *   - Middleware pelanggan : `customer.auth`, `customer.verified`, `customer.guest` (guard `customer`).
- *   - Endpoint `webhooks/xendit` diamankan dengan header `x-callback-token` di XenditWebhookController.
+ *   - Endpoint `webhooks/xendit` diamankan dengan header `x-callback-token` di `XenditWebhookController`.
  * ============================================================================
  */
 
@@ -41,6 +41,10 @@ return Application::configure(basePath: dirname(__DIR__))
         },
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        // Percayai header reverse proxy HTTPS (Railway / Cloudflare) agar Signed URL
+        // verifikasi surel, reset sandi, dan Livewire file upload tetap valid di produksi.
+        $middleware->trustProxies(at: '*');
+
         $middleware->alias([
             // Middleware Portal Internal (Super Admin Pusat, Admin Koperasi, Kasir)
             'role' => EnsureUserHasRole::class,
