@@ -7,17 +7,14 @@
  * Fungsi:
  *   Antarmuka terpadu Super Admin Pusat untuk mengelola dua kebijakan nasional:
  *   1. Tarif & Parameter Nasional (PPN %, biaya layanan %, biaya platform tetap,
- *      dan nominal minimum pesanan) yang disimpan persisten di `global_settings`.
- *   2. Master Kategori Global (`categories.koperasi_id = NULL`) yang menjadi
- *      acuan kategori produk di seluruh unit koperasi.
+ *      dan minimum transaksi) yang disimpan persisten di `global_settings`.
+ *   2. Master Kategori Global (`categories.koperasi_id = NULL`) sebagai acuan
+ *      katalog produk di seluruh unit koperasi.
  *
  * Korelasi:
- *   - Service domain : App\Modules\Pusat\Services\NationalTariffService,
- *                      App\Modules\Pusat\Services\GlobalCategoryService.
- *   - Model & Tabel  : App\Models\GlobalSetting (`global_settings`),
- *                      App\Models\Category (`categories`).
- *   - Konsumen data  : Modul Catalog (menampilkan kategori global ke Admin Koperasi)
- *                      dan Modul Ordering (membaca tarif PPN/fee saat checkout).
+ *   - Service domain : `NationalTariffService`, `GlobalCategoryService`.
+ *   - Model & Tabel  : `GlobalSetting` (`global_settings`), `Category` (`categories`).
+ *   - Konsumen data  : Modul `Catalog` & Modul `Ordering`.
  * ============================================================================
  */
 
@@ -79,7 +76,7 @@ new class extends Component
     }
 
     /**
-     * Daftar kategori standar global (koperasi_id = NULL) terurut alfabetis.
+     * Daftar kategori standar global (`koperasi_id = NULL`) terurut alfabetis.
      *
      * @return Collection<int, Category>
      */
@@ -119,11 +116,11 @@ new class extends Component
             'min_order_amount' => $validated['minOrderAmount'],
         ], $actor);
 
-        session()->flash('status', 'Pengaturan tarif & parameter nasional berhasil disimpan ke database.');
+        session()->flash('status', 'Tarif & parameter nasional berhasil disimpan.');
     }
 
     /**
-     * Menambahkan kategori global baru melalui GlobalCategoryService.
+     * Menambahkan kategori global baru melalui `GlobalCategoryService`.
      */
     public function createCategory(GlobalCategoryService $categoryService): void
     {
@@ -145,11 +142,11 @@ new class extends Component
         $this->reset(['categoryName']);
         $this->categoryActive = true;
         unset($this->categories);
-        session()->flash('status', "Kategori global \"{$category->name}\" berhasil ditambahkan.");
+        session()->flash('status', "Kategori \"{$category->name}\" berhasil ditambahkan.");
     }
 
     /**
-     * Membuka form ubah khusus kategori global (memastikan koperasi_id = NULL).
+     * Membuka form ubah khusus kategori global (`koperasi_id = NULL`).
      */
     public function startEditCategory(int $categoryId): void
     {
@@ -161,9 +158,6 @@ new class extends Component
         $this->resetValidation();
     }
 
-    /**
-     * Menutup form ubah kategori global.
-     */
     public function cancelEditCategory(): void
     {
         $this->editingCategoryId = null;
@@ -207,22 +201,23 @@ new class extends Component
 
 <div class="space-y-6">
     @if (session('status'))
-        <div class="rounded-lg bg-emerald-100 px-4 py-3 text-sm font-medium text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300">
-            {{ session('status') }}
+        <div class="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300">
+            <span class="size-2 shrink-0 rounded-full bg-emerald-500"></span>
+            <span>{{ session('status') }}</span>
         </div>
     @endif
 
-    {{-- Bagian 1: Pengaturan Tarif & Parameter Nasional --}}
-    <section class="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
-        <h2 class="text-base font-bold">Pengaturan Tarif &amp; Parameter Nasional</h2>
-        <p class="mt-1 text-xs text-slate-500">
-            Disimpan permanen pada tabel <code>global_settings</code> dan menjadi acuan transaksi online di seluruh unit koperasi.
-        </p>
+    {{-- Bagian 1: Tarif & Parameter Nasional --}}
+    <section class="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+        <div class="flex items-center justify-between gap-2">
+            <h2 class="text-sm font-bold text-slate-900 dark:text-white">Tarif Nasional</h2>
+            <span class="font-mono text-[11px] text-slate-400">global_settings</span>
+        </div>
 
         <form wire:submit="saveTariffs" class="mt-4 space-y-4">
-            <div class="grid grid-cols-1 gap-4 md:grid-cols-4">
+            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 <div>
-                    <x-input name="ppnRate" label="Tarif PPN Nasional (%)" type="number" step="0.01" wire:model="ppnRate" required />
+                    <x-input name="ppnRate" label="PPN (%)" type="number" step="0.01" wire:model="ppnRate" required />
                     @error('ppnRate') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
                 </div>
                 <div>
@@ -230,48 +225,50 @@ new class extends Component
                     @error('serviceFeeRate') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
                 </div>
                 <div>
-                    <x-input name="platformFeeFlat" label="Biaya Platform Tetap (Rp)" type="number" wire:model="platformFeeFlat" required />
+                    <x-input name="platformFeeFlat" label="Platform Fee (Rp)" type="number" wire:model="platformFeeFlat" required />
                     @error('platformFeeFlat') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
                 </div>
                 <div>
-                    <x-input name="minOrderAmount" label="Minimum Transaksi (Rp)" type="number" wire:model="minOrderAmount" required />
+                    <x-input name="minOrderAmount" label="Min. Transaksi (Rp)" type="number" wire:model="minOrderAmount" required />
                     @error('minOrderAmount') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
                 </div>
             </div>
 
             <div class="flex justify-end">
-                <x-button type="submit">Simpan Tarif Nasional</x-button>
+                <x-button type="submit">Simpan Tarif</x-button>
             </div>
         </form>
     </section>
 
     {{-- Bagian 2: Master Kategori Global --}}
-    <section class="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
-        <h2 class="text-base font-bold">Master Kategori Global ({{ $this->categories->count() }})</h2>
-        <p class="mt-1 text-xs text-slate-500">Daftar kategori standar pusat yang otomatis tersedia bagi seluruh koperasi.</p>
+    <section class="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+        <div class="flex items-center justify-between gap-2">
+            <h2 class="text-sm font-bold text-slate-900 dark:text-white">Kategori Global</h2>
+            <span class="text-xs text-slate-400 tabular-nums">{{ $this->categories->count() }} kategori</span>
+        </div>
 
         <form wire:submit="createCategory" class="mt-4 flex flex-wrap items-end gap-3">
             <div class="min-w-[16rem] flex-1">
-                <x-input name="categoryName" label="Nama Kategori Global Baru" wire:model="categoryName" placeholder="Perlengkapan Lapangan" required />
+                <x-input name="categoryName" label="Kategori Baru" wire:model="categoryName" placeholder="Perlengkapan Lapangan" required />
                 @error('categoryName') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
             </div>
-            <label class="inline-flex min-h-11 items-center gap-2 text-sm">
-                <input type="checkbox" wire:model="categoryActive" class="rounded border-slate-300" />
+            <label class="inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-200 px-3.5 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:text-slate-200">
+                <input type="checkbox" wire:model="categoryActive" class="rounded border-slate-300 text-brand-900" />
                 <span>Aktif</span>
             </label>
-            <x-button type="submit">+ Tambah Kategori</x-button>
+            <x-button type="submit">+ Tambah</x-button>
         </form>
 
         @if ($editingCategoryId !== null)
-            <div class="mt-4 rounded-lg border border-amber-300 bg-amber-50/50 p-4 dark:border-amber-700 dark:bg-amber-950/20">
-                <h3 class="text-sm font-bold">Ubah Kategori Global</h3>
+            <div class="mt-4 rounded-xl border border-amber-300/80 bg-amber-50/50 p-4 dark:border-amber-700/60 dark:bg-amber-950/20">
+                <p class="text-xs font-bold text-amber-900 dark:text-amber-300">Ubah Kategori</p>
                 <form wire:submit="saveCategory" class="mt-3 flex flex-wrap items-end gap-3">
                     <div class="min-w-[16rem] flex-1">
                         <x-input name="editCategoryName" label="Nama Kategori" wire:model="editCategoryName" required />
                         @error('editCategoryName') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
                     </div>
-                    <label class="inline-flex min-h-11 items-center gap-2 text-sm">
-                        <input type="checkbox" wire:model="editCategoryActive" class="rounded border-slate-300" />
+                    <label class="inline-flex min-h-11 items-center gap-2 rounded-xl border border-amber-200 bg-white px-3.5 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
+                        <input type="checkbox" wire:model="editCategoryActive" class="rounded border-slate-300 text-brand-900" />
                         <span>Aktif</span>
                     </label>
                     <x-button type="submit">Simpan</x-button>
@@ -281,30 +278,30 @@ new class extends Component
         @endif
 
         <div class="mt-5 overflow-x-auto">
-            <table class="w-full min-w-[36rem] text-left text-sm">
-                <thead class="border-b border-slate-200 text-xs uppercase text-slate-500 dark:border-slate-800">
+            <table class="w-full min-w-[34rem] text-left text-xs">
+                <thead class="border-b border-slate-100 text-[11px] uppercase tracking-wider text-slate-400 dark:border-slate-800">
                     <tr>
-                        <th class="py-2 pe-3">Nama Kategori</th>
-                        <th class="py-2 pe-3">Slug</th>
-                        <th class="py-2 pe-3">Status</th>
-                        <th class="py-2 text-right">Aksi</th>
+                        <th class="pb-2.5 pe-3 font-semibold">Nama</th>
+                        <th class="pb-2.5 pe-3 font-semibold">Slug</th>
+                        <th class="pb-2.5 pe-3 font-semibold">Status</th>
+                        <th class="pb-2.5 text-right font-semibold">Aksi</th>
                     </tr>
                 </thead>
-                <tbody class="divide-y divide-slate-200 dark:divide-slate-800">
+                <tbody class="divide-y divide-slate-100 dark:divide-slate-800/80">
                     @forelse ($this->categories as $cat)
-                        <tr wire:key="global-cat-{{ $cat->id }}">
-                            <td class="py-3 pe-3 font-semibold">{{ $cat->name }}</td>
-                            <td class="py-3 pe-3 font-mono text-xs text-slate-500">{{ $cat->slug }}</td>
+                        <tr wire:key="global-cat-{{ $cat->id }}" class="transition hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                            <td class="py-3 pe-3 text-sm font-semibold text-slate-900 dark:text-white">{{ $cat->name }}</td>
+                            <td class="py-3 pe-3 font-mono text-slate-400">{{ $cat->slug }}</td>
                             <td class="py-3 pe-3">
                                 <x-status-badge :status="$cat->is_active ? 'active' : 'inactive'">
-                                    {{ $cat->is_active ? 'AKTIF' : 'NONAKTIF' }}
+                                    {{ $cat->is_active ? 'Aktif' : 'Nonaktif' }}
                                 </x-status-badge>
                             </td>
                             <td class="py-3 text-right">
                                 <button
                                     type="button"
                                     wire:click="startEditCategory({{ $cat->id }})"
-                                    class="min-h-11 rounded-lg border border-slate-300 px-3 text-xs font-semibold hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+                                    class="min-h-9 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                                 >
                                     Ubah
                                 </button>
@@ -313,7 +310,7 @@ new class extends Component
                     @empty
                         <tr>
                             <td colspan="4" class="py-6">
-                                <x-empty-state title="Belum ada kategori global" description="Tambahkan kategori global pertama untuk menyelaraskan katalog unit koperasi." />
+                                <x-empty-state title="Belum ada kategori global" />
                             </td>
                         </tr>
                     @endforelse

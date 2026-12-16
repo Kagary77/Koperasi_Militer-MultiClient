@@ -1,23 +1,22 @@
 {{--
 ============================================================================
-HALAMAN LUPA KATA SANDI PELANGGAN (resources/views/customer/auth/forgot-password.blade.php)
+HALAMAN LUPA KATA SANDI PELANGGAN (guard `customer` — SIKOPMAS)
 ============================================================================
 Fungsi:
-  Meminta pengiriman tautan pengaturan ulang kata sandi berbasis Email (SMTP)
-  melalui broker `customers` (`ResetCustomerPasswordNotification`).
+  Meminta tautan reset kata sandi melalui broker `customers` (Email SMTP).
 
 Korelasi:
-  - Controller : App\Http\Controllers\Customer\CustomerAuthController@showForgotPassword / sendResetLink
-  - Rute aksi  : POST /pelanggan/lupa-sandi (`customer.password.email`)
+  - Controller : `App\Http\Controllers\Customer\CustomerAuthController@showForgotPassword / sendResetLink`
+  - Rute aksi  : `POST /pelanggan/lupa-sandi` (`customer.password.email`)
 ============================================================================
 --}}
 
-<x-layouts.customer title="Lupa Kata Sandi">
-    <div class="mx-auto max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xs sm:p-8 dark:border-slate-800 dark:bg-slate-900">
-        <h1 class="text-xl font-extrabold text-slate-900 dark:text-white">Lupa Kata Sandi?</h1>
-        <p class="mt-1 text-sm text-slate-500">
-            Masukkan alamat surel akun pelanggan Anda. Kami akan mengirimkan tautan untuk mengatur ulang kata sandi baru.
-        </p>
+<x-layouts.customer title="Lupa Sandi">
+    <div class="mx-auto max-w-[25rem] rounded-2xl border border-slate-200/80 bg-white p-6 shadow-xs sm:p-7 dark:border-slate-800 dark:bg-slate-900">
+        <div class="text-center">
+            <h1 class="text-lg font-extrabold tracking-tight text-slate-900 dark:text-white">Lupa Kata Sandi</h1>
+            <p class="mt-0.5 text-xs text-slate-500">Kami kirimkan tautan atur ulang ke surel Anda</p>
+        </div>
 
         <form method="POST" action="{{ route('customer.password.email') }}" class="mt-6 space-y-4">
             @csrf
@@ -25,7 +24,7 @@ Korelasi:
             <div>
                 <x-input
                     name="email"
-                    label="Alamat Surel Terdaftar"
+                    label="Surel Terdaftar"
                     type="email"
                     value="{{ old('email') }}"
                     placeholder="nama@email.com"
@@ -36,12 +35,11 @@ Korelasi:
                 @error('email') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
             </div>
 
-            <x-button type="submit" class="w-full">Kirim Tautan Atur Ulang Sandi</x-button>
+            <x-button type="submit" class="w-full">Kirim Tautan Reset</x-button>
         </form>
 
-        <p class="mt-6 border-t border-slate-200 pt-4 text-center text-sm text-slate-600 dark:border-slate-800 dark:text-slate-400">
-            Ingat kata sandi Anda?
-            <a href="{{ route('customer.login') }}" class="font-bold text-slate-900 underline dark:text-white">Kembali ke halaman masuk</a>
+        <p class="mt-5 border-t border-slate-100 pt-4 text-center text-xs text-slate-500 dark:border-slate-800">
+            <a href="{{ route('customer.login') }}" class="font-bold text-brand-800 hover:underline dark:text-brand-400">← Kembali ke Masuk</a>
         </p>
     </div>
 </x-layouts.customer>

@@ -5,19 +5,13 @@
  * KOMPONEN LIVEWIRE: MANAJEMEN PENGADUAN PELANGGAN (`ordering::complaint-manager`)
  * ============================================================================
  * Fungsi:
- *   Antarmuka khusus Admin Koperasi untuk meninjau & menindaklanjuti tiket
- *   pengaduan pelanggan (`UC-17`):
- *   1. Filter status tiket (`open`, `processing`, `resolved`, `rejected`, `all`).
- *   2. Menampilkan identitas pelapor (nama, surel, telepon opsional), kategori,
- *      tautan nomor & status pesanan terkait, uraian kejadian, serta pratinjau
- *      langsung foto bukti WebP yang diunggah pelanggan dari Portal Pelanggan.
- *   3. Formulir tanggapan resmi Admin yang memperbarui status dan otomatis
- *      mengirim notifikasi in-app + Email (SMTP) melalui `ComplaintService`.
+ *   Antarmuka minimalis khusus Admin Koperasi untuk meninjau & menanggapi tiket
+ *   pengaduan pelanggan (`UC-17`), lengkap dengan pratinjau bukti foto WebP,
+ *   nomor pesanan terkait, serta pengiriman notifikasi Email + in-app otomatis.
  *
  * Korelasi:
  *   - Layanan domain : `App\Modules\Ordering\Services\ComplaintService`.
- *   - Tabel DB       : `complaints`, `customers`, `orders` (bebas N+1 via eager loading).
- *   - Keamanan       : Otorisasi khusus Admin Koperasi + pemulihan `KoperasiContext`.
+ *   - Tabel DB       : `complaints`, `customers`, `orders` (bebas N+1).
  * ============================================================================
  */
 
@@ -67,11 +61,7 @@ new class extends Component
         app(KoperasiContext::class)->set(Koperasi::query()->findOrFail($this->koperasiId));
     }
 
-    /**
-     * Daftar tiket pengaduan tenant aktif beserta pelapor & pesanan terkait (bebas N+1).
-     *
-     * @return Collection<int, Complaint>
-     */
+    /** @return Collection<int, Complaint> */
     #[Computed]
     public function complaints(): Collection
     {
@@ -86,9 +76,6 @@ new class extends Component
             ->get();
     }
 
-    /**
-     * Menyimpan tanggapan resmi Admin Koperasi & mengirim notifikasi Email ke pelapor.
-     */
     public function submitResponse(int $complaintId): void
     {
         $this->resetErrorBag('complaintAction');
@@ -104,7 +91,7 @@ new class extends Component
         try {
             app(ComplaintService::class)->respond($koperasi, $complaint, $admin, $status, $message);
             unset($this->responses[$complaintId], $this->targetStatuses[$complaintId], $this->complaints);
-            session()->flash('status', "Tanggapan untuk pengaduan \"{$complaint->subject}\" telah dikirim ke anggota via surel dan notifikasi portal.");
+            session()->flash('status', "Tanggapan untuk \"{$complaint->subject}\" terkirim.");
         } catch (OrderingException $e) {
             $this->addError('complaintAction', $e->getMessage());
         }
@@ -115,7 +102,7 @@ new class extends Component
 @php
     $tz = (string) config('app.display_timezone', 'Asia/Jakarta');
     $tabs = [
-        'open' => 'Baru (Open)',
+        'open' => 'Baru',
         'processing' => 'Diproses',
         'resolved' => 'Selesai',
         'rejected' => 'Ditolak',
@@ -123,53 +110,53 @@ new class extends Component
     ];
 @endphp
 
-<div class="space-y-6">
+<div class="space-y-5">
     @if (session('status'))
-        <div class="rounded-lg bg-emerald-100 px-4 py-3 text-sm font-medium text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300">
-            {{ session('status') }}
+        <div class="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300">
+            <span class="size-2 shrink-0 rounded-full bg-emerald-500"></span>
+            <span>{{ session('status') }}</span>
         </div>
     @endif
 
     @error('complaintAction')
-        <div class="rounded-lg bg-red-100 px-4 py-3 text-sm font-medium text-red-800 dark:bg-red-900/40 dark:text-red-300" role="alert">
+        <div class="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300" role="alert">
             {{ $message }}
         </div>
     @enderror
 
-    {{-- Filter Status Tiket Pengaduan --}}
-    <section class="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-        <div class="flex flex-wrap gap-1.5">
-            @foreach ($tabs as $key => $label)
-                <button
-                    type="button"
-                    wire:click="$set('statusFilter', '{{ $key }}')"
-                    @class([
-                        'min-h-11 rounded-lg px-3 text-xs font-semibold transition',
-                        'bg-slate-900 text-white dark:bg-white dark:text-slate-900' => $statusFilter === $key,
-                        'border border-slate-300 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800' => $statusFilter !== $key,
-                    ])
-                >
-                    {{ $label }}
-                </button>
-            @endforeach
-        </div>
+    {{-- Filter Status Tiket --}}
+    <section class="flex flex-wrap gap-1.5">
+        @foreach ($tabs as $key => $label)
+            <button
+                type="button"
+                wire:click="$set('statusFilter', '{{ $key }}')"
+                @class([
+                    'min-h-10 rounded-xl px-3.5 text-xs font-semibold transition',
+                    'bg-brand-900 text-white shadow-2xs dark:bg-brand-500 dark:text-brand-950' => $statusFilter === $key,
+                    'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300' => $statusFilter !== $key,
+                ])
+            >
+                {{ $label }}
+            </button>
+        @endforeach
     </section>
 
-    {{-- Daftar Kartu Pengaduan Pelanggan --}}
-    <section class="space-y-4">
+    {{-- Daftar Kartu Tiket Pengaduan --}}
+    <section class="space-y-3.5">
         @forelse ($this->complaints as $complaint)
             @php
-                $badgeStatus = match ($complaint->status) {
-                    'resolved' => 'active',
-                    'open', 'processing' => 'pending',
-                    'rejected' => 'inactive',
-                    default => 'default',
+                [$badgeStatus, $statusLabel] = match ($complaint->status) {
+                    'open' => ['pending', 'Baru'],
+                    'processing' => ['pending', 'Diproses'],
+                    'resolved' => ['active', 'Selesai'],
+                    'rejected' => ['inactive', 'Ditolak'],
+                    default => ['default', strtoupper((string) $complaint->status)],
                 };
 
                 $categoryLabel = match ($complaint->category) {
-                    'product_quality' => 'Kualitas Produk',
-                    'service' => 'Pelayanan Loket',
-                    'payment' => 'Pembayaran QRIS',
+                    'product_quality' => 'Produk',
+                    'service' => 'Loket',
+                    'payment' => 'QRIS',
                     default => 'Lainnya',
                 };
 
@@ -178,94 +165,84 @@ new class extends Component
                     : null;
             @endphp
 
-            <article wire:key="cmp-{{ $complaint->id }}" class="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-                <div class="flex flex-wrap items-start justify-between gap-3">
+            <article wire:key="cmp-{{ $complaint->id }}" class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+                <div class="flex flex-wrap items-start justify-between gap-2">
                     <div>
                         <div class="flex flex-wrap items-center gap-2">
-                            <h3 class="text-base font-bold">{{ $complaint->subject }}</h3>
-                            <x-status-badge :status="$badgeStatus">{{ strtoupper($complaint->status) }}</x-status-badge>
-                            <span class="rounded-full border border-slate-200 px-2.5 py-0.5 text-xs text-slate-600 dark:border-slate-700 dark:text-slate-300">
+                            <h3 class="text-sm font-bold text-slate-900 dark:text-white">{{ $complaint->subject }}</h3>
+                            <x-status-badge :status="$badgeStatus">{{ $statusLabel }}</x-status-badge>
+                            <span class="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
                                 {{ $categoryLabel }}
                             </span>
                         </div>
                         <p class="mt-1 text-xs text-slate-500">
-                            Pelapor: <strong>{{ $complaint->customer?->name ?? 'Anggota' }}</strong>
+                            <strong class="text-slate-800 dark:text-slate-200">{{ $complaint->customer?->name ?? 'Anggota' }}</strong>
                             @if ($complaint->customer?->email)
-                                · <span class="font-mono">{{ $complaint->customer->email }}</span>
-                            @endif
-                            @if ($complaint->customer?->phone)
-                                · <span class="font-mono">{{ $complaint->customer->phone }}</span>
+                                · <span class="font-mono text-[11px]">{{ $complaint->customer->email }}</span>
                             @endif
                             @if ($complaint->order)
-                                · Pesanan: <span class="font-mono font-semibold">{{ $complaint->order->order_number }}</span>
-                                ({{ strtoupper((string) $complaint->order->status) }})
+                                · <span class="font-mono font-semibold text-brand-800 dark:text-brand-400">{{ $complaint->order->order_number }}</span>
                             @endif
-                            · {{ optional($complaint->created_at)?->setTimezone($tz)->format('d/m/Y H:i') }} WIB
+                            · <span class="font-mono text-[11px]">{{ optional($complaint->created_at)?->setTimezone($tz)->format('d/m H:i') }} WIB</span>
                         </p>
                     </div>
                 </div>
 
                 <p class="mt-3 whitespace-pre-line text-sm text-slate-700 dark:text-slate-300">{{ $complaint->description }}</p>
 
-                {{-- Pratinjau & Tautan Foto Bukti WebP Pelanggan --}}
                 @if ($attachmentUrl)
-                    <div class="mt-3 flex flex-wrap items-center gap-3">
-                        <a href="{{ $attachmentUrl }}" target="_blank" class="group inline-flex items-center gap-3 rounded-lg border border-slate-200 p-2 hover:border-slate-400 dark:border-slate-700">
-                            <img
-                                src="{{ $attachmentUrl }}"
-                                alt="Foto bukti {{ $complaint->subject }}"
-                                loading="lazy"
-                                class="size-16 rounded object-cover"
-                            />
-                            <span class="text-xs font-semibold text-slate-700 underline group-hover:text-slate-900 dark:text-slate-200">
-                                Buka Foto Bukti Ukuran Penuh ↗
-                            </span>
+                    <div class="mt-3">
+                        <a
+                            href="{{ $attachmentUrl }}"
+                            target="_blank"
+                            class="inline-flex items-center gap-3 rounded-xl border border-slate-200 bg-canvas p-2 transition hover:border-brand-400 dark:border-slate-700 dark:bg-slate-800"
+                        >
+                            <img src="{{ $attachmentUrl }}" alt="Bukti {{ $complaint->subject }}" loading="lazy" class="size-14 rounded-lg object-cover" />
+                            <span class="pe-2 text-xs font-semibold text-brand-800 dark:text-brand-400">Lihat Bukti ↗</span>
                         </a>
                     </div>
                 @endif
 
                 @if ($complaint->admin_response)
-                    <div class="mt-3 rounded-lg bg-slate-100 px-3 py-2 text-xs text-slate-700 dark:bg-slate-800 dark:text-slate-200">
-                        <strong>Tanggapan Admin:</strong>
+                    <div class="mt-3 rounded-xl bg-emerald-50/70 px-3.5 py-2.5 text-xs text-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-200">
+                        <p class="font-bold">Tanggapan Admin</p>
                         <p class="mt-0.5 whitespace-pre-line">{{ $complaint->admin_response }}</p>
                     </div>
                 @endif
 
-                {{-- Formulir Tanggapan Resmi Admin Koperasi (hanya untuk tiket belum ditutup) --}}
                 @if (! in_array($complaint->status, ['resolved', 'rejected'], true))
-                    <form wire:submit="submitResponse({{ $complaint->id }})" class="mt-4 space-y-3 border-t border-slate-200 pt-4 dark:border-slate-800">
+                    <form wire:submit="submitResponse({{ $complaint->id }})" class="mt-4 space-y-3 border-t border-slate-100 pt-4 dark:border-slate-800">
                         <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                            <div class="flex flex-col gap-1">
-                                <label for="status-{{ $complaint->id }}" class="text-sm font-medium">Ubah Status</label>
+                            <div class="flex flex-col gap-1.5">
+                                <label for="status-{{ $complaint->id }}" class="text-xs font-semibold text-slate-600 dark:text-slate-300">Status</label>
                                 <select
                                     id="status-{{ $complaint->id }}"
                                     wire:model="targetStatuses.{{ $complaint->id }}"
-                                    class="min-h-11 rounded-lg border border-slate-300 bg-white px-3 text-sm dark:border-slate-600 dark:bg-slate-800"
+                                    class="min-h-11 rounded-xl border border-slate-200 bg-white px-3.5 text-sm dark:border-slate-700 dark:bg-slate-900"
                                 >
-                                    <option value="resolved">Selesai (Resolved)</option>
-                                    <option value="processing">Sedang Diproses (Processing)</option>
-                                    <option value="rejected">Ditolak (Rejected)</option>
+                                    <option value="resolved">Selesai</option>
+                                    <option value="processing">Diproses</option>
+                                    <option value="rejected">Ditolak</option>
                                 </select>
                             </div>
                             <div class="sm:col-span-2">
                                 <x-input
                                     name="response-{{ $complaint->id }}"
-                                    label="Tanggapan Resmi Admin Koperasi"
+                                    label="Tanggapan Admin"
                                     wire:model="responses.{{ $complaint->id }}"
-                                    placeholder="Tuliskan tindak lanjut atau solusi bagi anggota…"
+                                    placeholder="Tulis solusi atau tindak lanjut…"
                                     required
                                 />
                             </div>
                         </div>
-                        <x-button type="submit">Kirim Tanggapan &amp; Notifikasi Surel</x-button>
+                        <div class="flex justify-end">
+                            <x-button type="submit">Kirim Tanggapan</x-button>
+                        </div>
                     </form>
                 @endif
             </article>
         @empty
-            <x-empty-state
-                title="Tidak ada pengaduan pada filter ini"
-                description="Pengaduan yang dikirim oleh anggota koperasi akan tampil di sini."
-            />
+            <x-empty-state title="Tidak ada pengaduan" description="Belum ada tiket pada filter status ini." />
         @endforelse
     </section>
 </div>

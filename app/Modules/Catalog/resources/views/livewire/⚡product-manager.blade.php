@@ -5,23 +5,16 @@
  * KOMPONEN LIVEWIRE: MANAJEMEN PRODUK & STOK (`catalog::product-manager`)
  * ============================================================================
  * Fungsi:
- *   Pusat operasional inventaris unit koperasi sesuai hak akses peran:
- *   1. Kategori Produk (Admin)  : Menampilkan kategori global Pusat sekaligus
- *      menambah kategori tambahan khusus koperasi tanpa tabrakan slug.
- *   2. CRUD Produk (Admin)      : Tambah, ubah, dan hapus lunak (soft delete)
- *      produk dengan foto terkompresi WebP (`ProductPhotoStore`) & pencatatan
- *      mutasi stok awal otomatis saat stok awal > 0.
- *   3. Stock Adjustment (Admin) : Penyesuaian stok masuk/keluar/rusak melalui
- *      `ProductStockService::adjustStock()` disertai riwayat 10 mutasi terakhir
- *      dari tabel `stock_mutations` agar setiap perubahan stok mudah diaudit.
- *   4. Sakelar Cepat (Admin & Kasir — UC-13): Menandai produk Tersedia <-> Habis
- *      dalam 1 ketukan; menandai Habis otomatis membersihkan keranjang pelanggan
- *      dan mengirim notifikasi Email (`CartInvalidationService`).
+ *   Pusat inventaris unit koperasi bergaya minimalis:
+ *   1. Form produk & kategori dapat dibuka/tutup (`showProductForm`, `showCategoryForm`)
+ *      sehingga daftar produk, stok, dan sakelar UC-13 langsung menjadi fokus utama.
+ *   2. CRUD Produk (Admin) dengan kompresi WebP (`ProductPhotoStore`) & mutasi stok awal.
+ *   3. Stock Adjustment (Admin) beserta 10 riwayat mutasi terakhir (`stock_mutations`).
+ *   4. Sakelar cepat 1-ketukan (Admin & Kasir — UC-13) dengan invalidasi keranjang otomatis.
  *
  * Korelasi:
  *   - Layanan domain : `ProductStockService`, `ProductPhotoStore`, `AuditLogger`.
  *   - Tabel DB       : `categories`, `units`, `products`, `stock_mutations`, `audit_logs`.
- *   - Integrasi      : Memicu `CatalogChanged` agar etalase pelanggan & POS sinkron.
  * ============================================================================
  */
 
@@ -51,14 +44,15 @@ new class extends Component
 
     public int $koperasiId = 0;
 
-    // ------------------------------------------------------------------------
-    // State Form Kategori Tambahan Koperasi
-    // ------------------------------------------------------------------------
+    // Toggle panel form agar antarmuka utama tetap lapang & minimalis
+    public bool $showProductForm = false;
+
+    public bool $showCategoryForm = false;
+
+    // Form Kategori Tambahan Koperasi
     public string $newCategoryName = '';
 
-    // ------------------------------------------------------------------------
-    // State Form Tambah / Ubah Produk
-    // ------------------------------------------------------------------------
+    // Form Tambah / Ubah Produk
     public ?int $editingId = null;
 
     public string $name = '';
@@ -80,9 +74,7 @@ new class extends Component
     /** @var \Livewire\Features\SupportFileUploads\TemporaryUploadedFile|null */
     public $photo = null;
 
-    // ------------------------------------------------------------------------
-    // State Panel Penyesuaian Stok (Stock Adjustment)
-    // ------------------------------------------------------------------------
+    // Panel Stock Adjustment
     public ?int $adjustingProductId = null;
 
     public string $adjustmentType = 'in';
@@ -91,9 +83,7 @@ new class extends Component
 
     public string $adjustmentNotes = '';
 
-    // ------------------------------------------------------------------------
-    // State Pencarian & Filter Katalog
-    // ------------------------------------------------------------------------
+    // Pencarian & Filter Katalog
     public string $search = '';
 
     public ?int $filterCategoryId = null;
@@ -104,7 +94,7 @@ new class extends Component
     }
 
     /**
-     * Penjaga otorisasi staf koperasi aktif & pemulihan `KoperasiContext` di tiap siklus Livewire.
+     * Penjaga otorisasi staf koperasi aktif & pemulihan `KoperasiContext`.
      */
     public function booted(): void
     {
@@ -121,9 +111,6 @@ new class extends Component
         app(KoperasiContext::class)->set(Koperasi::query()->findOrFail($this->koperasiId));
     }
 
-    /**
-     * Membedakan hak akses Admin Koperasi (CRUD + stok) dari Kasir (khusus lihat & sakelar UC-13).
-     */
     #[Computed]
     public function isAdmin(): bool
     {
@@ -132,11 +119,7 @@ new class extends Component
         return $user instanceof User && $user->isAdminKoperasi();
     }
 
-    /**
-     * Kategori global milik Pusat (koperasi_id = NULL) diikuti kategori lokal milik koperasi ini.
-     *
-     * @return Collection<int, Category>
-     */
+    /** @return Collection<int, Category> */
     #[Computed]
     public function categories(): Collection
     {
@@ -147,11 +130,7 @@ new class extends Component
             ->get();
     }
 
-    /**
-     * Daftar master satuan aktif (`pcs`, `kg`, `liter`, `dus`, `pack`).
-     *
-     * @return Collection<int, Unit>
-     */
+    /** @return Collection<int, Unit> */
     #[Computed]
     public function units(): Collection
     {
@@ -161,11 +140,7 @@ new class extends Component
             ->get();
     }
 
-    /**
-     * Daftar produk milik tenant aktif (otomatis terfilter `koperasi_id` oleh Global Scope).
-     *
-     * @return Collection<int, Product>
-     */
+    /** @return Collection<int, Product> */
     #[Computed]
     public function products(): Collection
     {
@@ -180,11 +155,7 @@ new class extends Component
             ->get();
     }
 
-    /**
-     * 10 riwayat mutasi stok terbaru untuk produk yang sedang dibuka pada panel Stock Adjustment.
-     *
-     * @return Collection<int, StockMutation>
-     */
+    /** @return Collection<int, StockMutation> */
     #[Computed]
     public function recentMutations(): Collection
     {
@@ -199,9 +170,30 @@ new class extends Component
             ->get();
     }
 
-    /**
-     * Menambahkan kategori tambahan khusus koperasi (dengan validasi anti-duplikasi terhadap kategori global & lokal).
-     */
+    public function toggleProductForm(): void
+    {
+        abort_unless($this->isAdmin(), 403);
+
+        if ($this->showProductForm) {
+            $this->resetProductForm();
+            $this->showProductForm = false;
+        } else {
+            $this->showCategoryForm = false;
+            $this->showProductForm = true;
+        }
+    }
+
+    public function toggleCategoryForm(): void
+    {
+        abort_unless($this->isAdmin(), 403);
+
+        $this->showCategoryForm = ! $this->showCategoryForm;
+        if ($this->showCategoryForm) {
+            $this->showProductForm = false;
+        }
+        $this->resetValidation();
+    }
+
     public function addCategory(): void
     {
         abort_unless($this->isAdmin(), 403);
@@ -219,7 +211,6 @@ new class extends Component
             return;
         }
 
-        // Bypass global scope secara sadar agar pengecekan slug mencakup kategori global (koperasi_id = NULL) & lokal
         $exists = Category::query()
             ->withoutGlobalScope('koperasi')
             ->where('slug', $slug)
@@ -255,18 +246,13 @@ new class extends Component
 
         $this->newCategoryName = '';
         unset($this->categories);
-        session()->flash('status', "Kategori tambahan \"{$category->name}\" berhasil dibuat.");
+        session()->flash('status', "Kategori \"{$category->name}\" berhasil dibuat.");
     }
 
-    /**
-     * Menyimpan produk baru atau memperbarui data produk yang sudah ada secara atomik.
-     * Catatan audit inventaris: saat mode ubah, nilai `stock` tidak diubah di sini melainkan wajib via Stock Adjustment.
-     */
     public function saveProduct(): void
     {
         abort_unless($this->isAdmin(), 403);
 
-        // Normalisasi barcode kosong menjadi NULL agar constraint UNIQUE (koperasi_id, barcode) tidak bentrok
         $normalizedBarcode = trim($this->barcode) !== '' ? trim($this->barcode) : null;
         $this->barcode = $normalizedBarcode ?? '';
 
@@ -317,8 +303,6 @@ new class extends Component
         /** @var User $actor */
         $actor = Auth::guard('web')->user();
         $photoStore = app(ProductPhotoStore::class);
-
-        // Proses unggah & kompresi WebP dilakukan DI LUAR transaksi DB agar I/O disk tidak menahan lock MariaDB
         $newImagePath = $this->photo ? $photoStore->store($this->photo, $this->koperasiId) : null;
 
         if ($this->editingId === null) {
@@ -341,7 +325,6 @@ new class extends Component
                     'image_path' => $newImagePath,
                 ])->save();
 
-                // Catat entri buku besar mutasi stok awal jika produk langsung diisi stok > 0
                 if ((int) $data['stock'] > 0) {
                     $mutation = new StockMutation;
                     $mutation->forceFill([
@@ -371,7 +354,7 @@ new class extends Component
                 return $product;
             });
 
-            session()->flash('status', "Produk \"{$product->name}\" berhasil ditambahkan.");
+            session()->flash('status', "Produk \"{$product->name}\" ditambahkan.");
         } else {
             $oldImageToDelete = null;
 
@@ -412,26 +395,25 @@ new class extends Component
                 return $product;
             });
 
-            // Hapus berkas foto lama hanya setelah update DB sukses commit
             if ($oldImageToDelete !== null) {
                 $photoStore->delete($oldImageToDelete);
             }
 
-            session()->flash('status', "Produk \"{$product->name}\" berhasil diperbarui.");
+            session()->flash('status', "Produk \"{$product->name}\" diperbarui.");
         }
 
+        $this->showProductForm = false;
         $this->resetProductForm();
     }
 
-    /**
-     * Memuat data produk terpilih ke form edit (khusus Admin Koperasi).
-     */
     public function editProduct(int $productId): void
     {
         abort_unless($this->isAdmin(), 403);
 
         $product = Product::query()->findOrFail($productId);
 
+        $this->showCategoryForm = false;
+        $this->showProductForm = true;
         $this->editingId = $product->id;
         $this->name = $product->name;
         $this->description = (string) $product->description;
@@ -447,12 +429,10 @@ new class extends Component
 
     public function cancelEdit(): void
     {
+        $this->showProductForm = false;
         $this->resetProductForm();
     }
 
-    /**
-     * Membuka panel Penyesuaian Stok beserta 10 riwayat mutasi terakhir produk terpilih.
-     */
     public function startAdjustment(int $productId): void
     {
         abort_unless($this->isAdmin(), 403);
@@ -474,9 +454,6 @@ new class extends Component
         unset($this->recentMutations);
     }
 
-    /**
-     * Menjalankan penyesuaian stok manual atomik via `ProductStockService::adjustStock()`.
-     */
     public function submitAdjustment(): void
     {
         abort_unless($this->isAdmin(), 403);
@@ -512,11 +489,11 @@ new class extends Component
 
         $this->cancelAdjustment();
         unset($this->products, $this->recentMutations);
-        session()->flash('status', "Stok produk \"{$product->name}\" berhasil disesuaikan.");
+        session()->flash('status', "Stok \"{$product->name}\" diperbarui.");
     }
 
     /**
-     * UC-13: Sakelar cepat ketersediaan 1-ketukan — diizinkan untuk Admin Koperasi maupun Kasir.
+     * UC-13: Sakelar cepat ketersediaan 1-ketukan — Admin Koperasi & Kasir.
      */
     public function toggleAvailability(int $productId): void
     {
@@ -530,14 +507,11 @@ new class extends Component
         session()->flash(
             'status',
             $updated->is_available
-                ? "Produk \"{$updated->name}\" ditandai Tersedia."
-                : "Produk \"{$updated->name}\" ditandai Habis (item keranjang pelanggan terdampak otomatis dibersihkan).",
+                ? "\"{$updated->name}\" ditandai Tersedia."
+                : "\"{$updated->name}\" ditandai Habis.",
         );
     }
 
-    /**
-     * Menghapus produk secara lunak (soft delete) agar histori penjualan tetap utuh.
-     */
     public function deleteProduct(int $productId): void
     {
         abort_unless($this->isAdmin(), 403);
@@ -550,6 +524,7 @@ new class extends Component
         app(ProductStockService::class)->softDelete($product, $actor);
 
         if ($this->editingId === $productId) {
+            $this->showProductForm = false;
             $this->resetProductForm();
         }
         if ($this->adjustingProductId === $productId) {
@@ -557,12 +532,9 @@ new class extends Component
         }
 
         unset($this->products);
-        session()->flash('status', "Produk \"{$name}\" dihapus (soft delete).");
+        session()->flash('status', "Produk \"{$name}\" dihapus.");
     }
 
-    /**
-     * Menghasilkan slug produk unik dalam lingkup tenant (termasuk memeriksa baris soft-deleted).
-     */
     private function uniqueSlug(string $name, ?int $ignoreId = null): string
     {
         $base = Str::slug($name);
@@ -598,132 +570,179 @@ new class extends Component
     $tz = (string) config('app.display_timezone', 'Asia/Jakarta');
 @endphp
 
-<div class="space-y-6">
+<div class="space-y-5">
     @if (session('status'))
-        <div class="rounded-lg bg-emerald-100 px-4 py-3 text-sm font-medium text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300">
-            {{ session('status') }}
+        <div class="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300">
+            <span class="size-2 shrink-0 rounded-full bg-emerald-500"></span>
+            <span>{{ session('status') }}</span>
         </div>
     @endif
 
-    @if ($this->isAdmin)
-        {{-- Bagian 1: Kategori Global Pusat & Kategori Tambahan Koperasi --}}
-        <section class="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-            <h2 class="text-base font-bold">Kategori Produk (Master Global &amp; Tambahan Koperasi)</h2>
-            <form wire:submit="addCategory" class="mt-3 flex flex-wrap items-end gap-2">
-                <div class="min-w-[14rem] flex-1">
-                    <x-input name="newCategoryName" label="Tambah Kategori Khusus Koperasi" wire:model="newCategoryName" placeholder="Mis. Perlengkapan Dinas" />
-                    @error('newCategoryName') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
-                </div>
-                <x-button type="submit">Tambah Kategori</x-button>
-            </form>
-            <div class="mt-3 flex flex-wrap gap-1.5">
-                @foreach ($this->categories as $cat)
-                    <span class="rounded-full border border-slate-200 px-2.5 py-0.5 text-xs dark:border-slate-700">
-                        {{ $cat->name }}
-                        @if ($cat->koperasi_id === null)
-                            <span class="text-slate-400">(Global)</span>
-                        @else
-                            <span class="text-emerald-600 dark:text-emerald-400">(Unit)</span>
-                        @endif
-                    </span>
-                @endforeach
+    {{-- Bar Pencarian, Filter Kategori, & Aksi Cepat Admin --}}
+    <section class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex flex-1 flex-wrap items-center gap-2.5">
+            <div class="relative min-w-[14rem] flex-1 sm:max-w-xs">
+                <svg class="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
+                </svg>
+                <input
+                    type="search"
+                    wire:model.live.debounce.300ms="search"
+                    placeholder="Cari nama atau barcode…"
+                    class="min-h-11 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-3.5 text-sm shadow-2xs focus:border-brand-700 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+                />
             </div>
-        </section>
 
-        {{-- Bagian 2: Form Tambah / Ubah Produk --}}
-        <section class="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-            <h2 class="text-base font-bold">{{ $editingId ? 'Ubah Produk' : 'Tambah Produk Baru' }}</h2>
-            @if ($editingId)
-                <p class="mt-0.5 text-xs text-slate-500">Perubahan jumlah stok dilakukan melalui tombol <strong>Stok</strong> agar tercatat lengkap pada buku besar mutasi stok.</p>
-            @endif
+            <select
+                wire:model.live="filterCategoryId"
+                class="min-h-11 rounded-xl border border-slate-200 bg-white px-3.5 text-sm shadow-2xs focus:border-brand-700 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+            >
+                <option value="">Semua Kategori</option>
+                @foreach ($this->categories as $cat)
+                    <option value="{{ $cat->id }}" wire:key="fcat-{{ $cat->id }}">{{ $cat->name }}</option>
+                @endforeach
+            </select>
+        </div>
 
-            <form wire:submit="saveProduct" class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                <div>
-                    <x-input name="name" label="Nama Produk" wire:model="name" required />
-                    @error('name') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+        @if ($this->isAdmin)
+            <div class="flex flex-wrap items-center gap-2">
+                <x-button type="button" variant="secondary" wire:click="toggleCategoryForm">
+                    {{ $showCategoryForm ? 'Tutup Kategori' : '+ Kategori' }}
+                </x-button>
+                <x-button type="button" :variant="$showProductForm ? 'secondary' : 'primary'" wire:click="toggleProductForm">
+                    {{ $showProductForm ? 'Tutup Form' : '+ Produk' }}
+                </x-button>
+            </div>
+        @endif
+    </section>
+
+    @if ($this->isAdmin)
+        {{-- Panel Kategori Tambahan Koperasi (Collapsible) --}}
+        @if ($showCategoryForm)
+            <section class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+                <div class="flex items-center justify-between gap-2">
+                    <h2 class="text-sm font-bold text-slate-900 dark:text-white">Kategori Unit Koperasi</h2>
+                    <span class="text-xs text-slate-400 tabular-nums">{{ $this->categories->count() }} tersedia</span>
                 </div>
 
-                <div class="flex flex-col gap-1">
-                    <label for="categoryId" class="text-sm font-medium text-slate-700 dark:text-slate-200">Kategori</label>
-                    <select id="categoryId" wire:model="categoryId" class="min-h-11 rounded-lg border border-slate-300 bg-white px-3 text-sm dark:border-slate-600 dark:bg-slate-800">
-                        <option value="">Pilih kategori</option>
-                        @foreach ($this->categories as $cat)
-                            <option value="{{ $cat->id }}" wire:key="cat-{{ $cat->id }}">{{ $cat->name }}</option>
-                        @endforeach
-                    </select>
-                    @error('categoryId') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
-                </div>
-
-                <div class="flex flex-col gap-1">
-                    <label for="unitId" class="text-sm font-medium text-slate-700 dark:text-slate-200">Satuan Standar</label>
-                    <select id="unitId" wire:model="unitId" class="min-h-11 rounded-lg border border-slate-300 bg-white px-3 text-sm dark:border-slate-600 dark:bg-slate-800">
-                        <option value="">Pilih satuan</option>
-                        @foreach ($this->units as $unit)
-                            <option value="{{ $unit->id }}" wire:key="unit-{{ $unit->id }}">{{ $unit->name }}</option>
-                        @endforeach
-                    </select>
-                    @error('unitId') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
-                </div>
-
-                <div>
-                    <x-input name="price" label="Harga Jual (Rp)" type="number" min="1" wire:model="price" required />
-                    @error('price') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
-                </div>
-
-                <div>
-                    <x-input name="costPrice" label="Harga Beli / HPP (Rp)" type="number" min="0" wire:model="costPrice" required />
-                    @error('costPrice') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
-                </div>
-
-                <div>
-                    <x-input name="barcode" label="Barcode (Opsional)" wire:model="barcode" placeholder="899..." />
-                    @error('barcode') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
-                </div>
-
-                @if ($editingId === null)
-                    <div>
-                        <x-input name="stock" label="Stok Awal" type="number" min="0" wire:model="stock" required />
-                        @error('stock') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                <form wire:submit="addCategory" class="mt-3 flex flex-wrap items-end gap-2">
+                    <div class="min-w-[14rem] flex-1">
+                        <x-input name="newCategoryName" label="Nama Kategori Baru" wire:model="newCategoryName" placeholder="Perlengkapan Dinas" />
+                        @error('newCategoryName') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
                     </div>
-                @endif
+                    <x-button type="submit">Simpan</x-button>
+                </form>
 
-                <div class="sm:col-span-2">
-                    <x-input name="description" label="Deskripsi (Opsional)" wire:model="description" />
-                    @error('description') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                <div class="mt-3 flex flex-wrap gap-1.5">
+                    @foreach ($this->categories as $cat)
+                        <span class="rounded-full border border-slate-200 bg-canvas px-2.5 py-0.5 text-[11px] font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                            {{ $cat->name }}
+                            @if ($cat->koperasi_id !== null)
+                                <span class="font-bold text-brand-700 dark:text-brand-400">· Unit</span>
+                            @endif
+                        </span>
+                    @endforeach
+                </div>
+            </section>
+        @endif
+
+        {{-- Panel Form Tambah / Ubah Produk (Collapsible) --}}
+        @if ($showProductForm || $editingId !== null)
+            <section class="rounded-2xl border border-brand-200 bg-white p-6 shadow-xs dark:border-brand-800/60 dark:bg-slate-900">
+                <div class="flex items-center justify-between gap-2 border-b border-slate-100 pb-3 dark:border-slate-800">
+                    <h2 class="text-sm font-bold text-slate-900 dark:text-white">{{ $editingId ? 'Ubah Produk' : 'Produk Baru' }}</h2>
+                    <button type="button" wire:click="cancelEdit" class="text-xs font-semibold text-slate-400 hover:text-slate-700">Tutup ✕</button>
                 </div>
 
-                <div class="flex flex-col gap-1 sm:col-span-2 lg:col-span-3">
-                    <label for="photo" class="text-sm font-medium text-slate-700 dark:text-slate-200">Foto Produk (JPG/PNG/WebP, maks 2 MB — otomatis dikompresi WebP)</label>
-                    <input id="photo" type="file" wire:model="photo" accept="image/jpeg,image/png,image/webp" class="text-sm" />
-                    @error('photo') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
-                </div>
+                <form wire:submit="saveProduct" class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                    <div>
+                        <x-input name="name" label="Nama Produk" wire:model="name" required />
+                        @error('name') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                    </div>
 
-                <div class="flex flex-wrap gap-2 sm:col-span-2 lg:col-span-3">
-                    <x-button type="submit">{{ $editingId ? 'Simpan Perubahan' : 'Simpan Produk' }}</x-button>
-                    @if ($editingId)
-                        <x-button type="button" variant="secondary" wire:click="cancelEdit">Batal</x-button>
+                    <div class="flex flex-col gap-1.5">
+                        <label for="categoryId" class="text-xs font-semibold text-slate-600 dark:text-slate-300">Kategori</label>
+                        <select id="categoryId" wire:model="categoryId" class="min-h-11 rounded-xl border border-slate-200 bg-white px-3.5 text-sm dark:border-slate-700 dark:bg-slate-900">
+                            <option value="">Pilih kategori</option>
+                            @foreach ($this->categories as $cat)
+                                <option value="{{ $cat->id }}" wire:key="cat-{{ $cat->id }}">{{ $cat->name }}</option>
+                            @endforeach
+                        </select>
+                        @error('categoryId') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                    </div>
+
+                    <div class="flex flex-col gap-1.5">
+                        <label for="unitId" class="text-xs font-semibold text-slate-600 dark:text-slate-300">Satuan</label>
+                        <select id="unitId" wire:model="unitId" class="min-h-11 rounded-xl border border-slate-200 bg-white px-3.5 text-sm dark:border-slate-700 dark:bg-slate-900">
+                            <option value="">Pilih satuan</option>
+                            @foreach ($this->units as $unit)
+                                <option value="{{ $unit->id }}" wire:key="unit-{{ $unit->id }}">{{ $unit->name }}</option>
+                            @endforeach
+                        </select>
+                        @error('unitId') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                    </div>
+
+                    <div>
+                        <x-input name="price" label="Harga Jual (Rp)" type="number" min="1" wire:model="price" required />
+                        @error('price') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                    </div>
+
+                    <div>
+                        <x-input name="costPrice" label="HPP / Modal (Rp)" type="number" min="0" wire:model="costPrice" required />
+                        @error('costPrice') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                    </div>
+
+                    <div>
+                        <x-input name="barcode" label="Barcode (Opsional)" wire:model="barcode" placeholder="899…" />
+                        @error('barcode') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                    </div>
+
+                    @if ($editingId === null)
+                        <div>
+                            <x-input name="stock" label="Stok Awal" type="number" min="0" wire:model="stock" required />
+                            @error('stock') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                        </div>
                     @endif
-                </div>
-            </form>
-        </section>
 
-        {{-- Bagian 3: Panel Penyesuaian Stok + Riwayat Mutasi Stok (Audit Inventaris) --}}
+                    <div class="sm:col-span-2">
+                        <x-input name="description" label="Deskripsi (Opsional)" wire:model="description" />
+                        @error('description') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                    </div>
+
+                    <div class="flex flex-col gap-1.5 sm:col-span-2 lg:col-span-3">
+                        <label for="photo" class="text-xs font-semibold text-slate-600 dark:text-slate-300">Foto Produk (WebP maks. 2 MB)</label>
+                        <input id="photo" type="file" wire:model="photo" accept="image/jpeg,image/png,image/webp" class="rounded-xl border border-slate-200 bg-canvas p-2 text-xs text-slate-600 file:me-3 file:rounded-lg file:border-0 file:bg-brand-900 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300" />
+                        @error('photo') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                    </div>
+
+                    <div class="flex justify-end gap-2 sm:col-span-2 lg:col-span-3">
+                        <x-button type="button" variant="secondary" wire:click="cancelEdit">Batal</x-button>
+                        <x-button type="submit">{{ $editingId ? 'Simpan Perubahan' : 'Simpan Produk' }}</x-button>
+                    </div>
+                </form>
+            </section>
+        @endif
+
+        {{-- Panel Penyesuaian Stok + Riwayat Mutasi --}}
         @if ($adjustingProductId !== null)
             @php($targetProduct = $this->products->firstWhere('id', $adjustingProductId))
-            <section class="rounded-xl border-2 border-slate-900 bg-white p-5 dark:border-slate-100 dark:bg-slate-900" data-test="stock-adjustment-panel">
-                <h2 class="text-base font-bold">
-                    Penyesuaian Stok (Stock Adjustment) — {{ $targetProduct?->name }}
-                    <span class="text-sm font-normal text-slate-500">(Stok saat ini: {{ $targetProduct?->stock }} {{ $targetProduct?->unit?->name }})</span>
-                </h2>
+            <section class="rounded-2xl border-2 border-brand-900 bg-white p-5 shadow-xs dark:border-brand-500 dark:bg-slate-900" data-test="stock-adjustment-panel">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <h2 class="text-sm font-bold text-slate-900 dark:text-white">
+                        Penyesuaian Stok — {{ $targetProduct?->name }}
+                        <span class="ms-1 font-mono text-xs font-normal text-slate-500">(Sisa {{ $targetProduct?->stock }} {{ $targetProduct?->unit?->name }})</span>
+                    </h2>
+                    <button type="button" wire:click="cancelAdjustment" class="text-xs font-semibold text-slate-400 hover:text-slate-700">Tutup ✕</button>
+                </div>
 
                 @error('adjustment')
-                    <p class="mt-2 rounded-lg bg-red-100 px-3 py-2 text-sm text-red-800" role="alert">{{ $message }}</p>
+                    <p class="mt-2 rounded-xl bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 dark:bg-red-950/40 dark:text-red-300" role="alert">{{ $message }}</p>
                 @enderror
 
                 <form wire:submit="submitAdjustment" class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
-                    <div class="flex flex-col gap-1">
-                        <label for="adjustmentType" class="text-sm font-medium">Jenis Penyesuaian</label>
-                        <select id="adjustmentType" wire:model="adjustmentType" class="min-h-11 rounded-lg border border-slate-300 bg-white px-3 text-sm dark:border-slate-600 dark:bg-slate-800">
+                    <div class="flex flex-col gap-1.5">
+                        <label for="adjustmentType" class="text-xs font-semibold text-slate-600 dark:text-slate-300">Jenis</label>
+                        <select id="adjustmentType" wire:model="adjustmentType" class="min-h-11 rounded-xl border border-slate-200 bg-white px-3.5 text-sm dark:border-slate-700 dark:bg-slate-900">
                             @foreach (\App\Modules\Catalog\Services\ProductStockService::ADJUSTMENT_TYPES as $key => $label)
                                 <option value="{{ $key }}">{{ $label }}</option>
                             @endforeach
@@ -736,41 +755,40 @@ new class extends Component
                     </div>
 
                     <div>
-                        <x-input name="adjustmentNotes" label="Alasan Penyesuaian" wire:model="adjustmentNotes" placeholder="Mis. Pembelian rutin / kemasan sobek" required />
+                        <x-input name="adjustmentNotes" label="Alasan" wire:model="adjustmentNotes" placeholder="Restock / barang rusak" required />
                         @error('adjustmentNotes') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
                     </div>
 
-                    <div class="flex gap-2 sm:col-span-3">
-                        <x-button type="submit">Simpan Penyesuaian</x-button>
+                    <div class="flex justify-end gap-2 sm:col-span-3">
                         <x-button type="button" variant="secondary" wire:click="cancelAdjustment">Batal</x-button>
+                        <x-button type="submit">Simpan Stok</x-button>
                     </div>
                 </form>
 
-                {{-- Buku Besar 10 Mutasi Stok Terakhir Produk Ini --}}
                 @if ($this->recentMutations->isNotEmpty())
-                    <div class="mt-5 border-t border-slate-200 pt-4 dark:border-slate-800">
-                        <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500">10 Riwayat Mutasi Stok Terakhir</h3>
+                    <div class="mt-5 border-t border-slate-100 pt-4 dark:border-slate-800">
+                        <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Riwayat Mutasi Terakhir</p>
                         <div class="mt-2 overflow-x-auto">
-                            <table class="w-full min-w-[34rem] text-left text-xs">
-                                <thead class="border-b border-slate-200 uppercase text-slate-500 dark:border-slate-800">
+                            <table class="w-full min-w-[32rem] text-left text-xs">
+                                <thead class="border-b border-slate-100 text-[11px] uppercase text-slate-400 dark:border-slate-800">
                                     <tr>
-                                        <th class="py-1.5 pe-3">Waktu (WIB)</th>
-                                        <th class="py-1.5 pe-3">Tipe</th>
-                                        <th class="py-1.5 pe-3 text-right">Perubahan</th>
-                                        <th class="py-1.5">Catatan</th>
+                                        <th class="py-1.5 pe-3 font-semibold">WIB</th>
+                                        <th class="py-1.5 pe-3 font-semibold">Tipe</th>
+                                        <th class="py-1.5 pe-3 text-right font-semibold">Delta</th>
+                                        <th class="py-1.5 font-semibold">Catatan</th>
                                     </tr>
                                 </thead>
-                                <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
+                                <tbody class="divide-y divide-slate-100 dark:divide-slate-800/80">
                                     @foreach ($this->recentMutations as $mut)
                                         <tr wire:key="mut-{{ $mut->id }}">
-                                            <td class="py-1.5 pe-3 font-mono text-slate-500">
+                                            <td class="py-1.5 pe-3 font-mono text-slate-400 tabular-nums">
                                                 {{ optional($mut->created_at)?->setTimezone($tz)->format('d/m H:i') }}
                                             </td>
-                                            <td class="py-1.5 pe-3 font-mono font-semibold uppercase">{{ $mut->type }}</td>
-                                            <td class="py-1.5 pe-3 text-right font-mono font-bold {{ (int) $mut->quantity >= 0 ? 'text-emerald-600' : 'text-red-600' }}">
+                                            <td class="py-1.5 pe-3 font-mono font-semibold uppercase text-slate-700 dark:text-slate-300">{{ $mut->type }}</td>
+                                            <td class="py-1.5 pe-3 text-right font-mono font-bold tabular-nums {{ (int) $mut->quantity >= 0 ? 'text-emerald-600' : 'text-red-600' }}">
                                                 {{ (int) $mut->quantity >= 0 ? '+' : '' }}{{ (int) $mut->quantity }}
                                             </td>
-                                            <td class="py-1.5 text-slate-600 dark:text-slate-300">{{ $mut->notes ?: '-' }}</td>
+                                            <td class="py-1.5 text-slate-500">{{ $mut->notes ?: '-' }}</td>
                                         </tr>
                                     @endforeach
                                 </tbody>
@@ -782,70 +800,58 @@ new class extends Component
         @endif
     @endif
 
-    {{-- Bagian 4: Daftar Produk & Sakelar Cepat Habis (UC-12 & UC-13) --}}
-    <section class="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-        <div class="flex flex-wrap items-center justify-between gap-3">
-            <h2 class="text-base font-bold">Daftar Produk &amp; Stok ({{ $this->products->count() }})</h2>
-            <div class="flex flex-wrap gap-2">
-                <input
-                    type="search"
-                    wire:model.live.debounce.300ms="search"
-                    placeholder="Cari nama atau barcode…"
-                    class="min-h-11 rounded-lg border border-slate-300 bg-white px-3 text-sm dark:border-slate-600 dark:bg-slate-800"
-                />
-                <select wire:model.live="filterCategoryId" class="min-h-11 rounded-lg border border-slate-300 bg-white px-3 text-sm dark:border-slate-600 dark:bg-slate-800">
-                    <option value="">Semua Kategori</option>
-                    @foreach ($this->categories as $cat)
-                        <option value="{{ $cat->id }}" wire:key="fcat-{{ $cat->id }}">{{ $cat->name }}</option>
-                    @endforeach
-                </select>
-            </div>
+    {{-- Tabel Katalog Produk & Sakelar Cepat --}}
+    <section class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+        <div class="flex items-center justify-between gap-2">
+            <h2 class="text-sm font-bold text-slate-900 dark:text-white">Daftar Produk</h2>
+            <span class="text-xs text-slate-400 tabular-nums">{{ $this->products->count() }} item</span>
         </div>
 
         <div class="mt-4 overflow-x-auto">
-            <table class="w-full min-w-[54rem] text-left text-sm">
-                <thead class="border-b border-slate-200 text-xs uppercase text-slate-500 dark:border-slate-800">
+            <table class="w-full min-w-[52rem] text-left text-xs">
+                <thead class="border-b border-slate-100 text-[11px] uppercase tracking-wider text-slate-400 dark:border-slate-800">
                     <tr>
-                        <th class="py-3 pe-3">Foto</th>
-                        <th class="py-3 pe-3">Produk</th>
-                        <th class="py-3 pe-3">Kategori</th>
-                        <th class="py-3 pe-3">Harga Jual</th>
-                        <th class="py-3 pe-3">Stok</th>
-                        <th class="py-3 pe-3">Ketersediaan (UC-13)</th>
+                        <th class="pb-2.5 pe-3 font-semibold">Produk</th>
+                        <th class="pb-2.5 pe-3 font-semibold">Kategori</th>
+                        <th class="pb-2.5 pe-3 text-right font-semibold">Harga</th>
+                        <th class="pb-2.5 pe-3 text-right font-semibold">Stok</th>
+                        <th class="pb-2.5 pe-3 font-semibold">Status</th>
                         @if ($this->isAdmin)
-                            <th class="py-3 text-right">Aksi</th>
+                            <th class="pb-2.5 text-right font-semibold">Aksi</th>
                         @endif
                     </tr>
                 </thead>
-                <tbody class="divide-y divide-slate-200 dark:divide-slate-800">
+                <tbody class="divide-y divide-slate-100 dark:divide-slate-800/80">
                     @forelse ($this->products as $product)
-                        <tr wire:key="prod-{{ $product->id }}">
+                        <tr wire:key="prod-{{ $product->id }}" class="transition hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                             <td class="py-3 pe-3">
-                                @if ($product->imageUrl())
-                                    <img src="{{ $product->imageUrl() }}" alt="{{ $product->name }}" class="size-11 rounded object-cover">
-                                @else
-                                    <span class="flex size-11 items-center justify-center rounded bg-slate-200 text-xs font-bold text-slate-600 dark:bg-slate-700 dark:text-slate-300">
-                                        {{ Str::upper(Str::substr($product->name, 0, 2)) }}
-                                    </span>
-                                @endif
+                                <div class="flex items-center gap-3">
+                                    @if ($product->imageUrl())
+                                        <img src="{{ $product->imageUrl() }}" alt="{{ $product->name }}" class="size-10 shrink-0 rounded-lg object-cover ring-1 ring-slate-200/80">
+                                    @else
+                                        <span class="flex size-10 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-[11px] font-bold text-brand-800 dark:bg-brand-900/40 dark:text-brand-300">
+                                            {{ Str::upper(Str::substr($product->name, 0, 2)) }}
+                                        </span>
+                                    @endif
+                                    <div class="min-w-0">
+                                        <p class="truncate text-sm font-bold text-slate-900 dark:text-white">{{ $product->name }}</p>
+                                        @if ($product->barcode)
+                                            <p class="font-mono text-[11px] text-slate-400">{{ $product->barcode }}</p>
+                                        @endif
+                                    </div>
+                                </div>
                             </td>
-                            <td class="py-3 pe-3">
-                                <p class="font-semibold">{{ $product->name }}</p>
-                                @if ($product->barcode)
-                                    <p class="font-mono text-xs text-slate-500">{{ $product->barcode }}</p>
-                                @endif
-                            </td>
-                            <td class="py-3 pe-3">{{ $product->category?->name }}</td>
-                            <td class="py-3 pe-3">
-                                <p class="font-medium">
+                            <td class="py-3 pe-3 text-slate-600 dark:text-slate-300">{{ $product->category?->name }}</td>
+                            <td class="py-3 pe-3 text-right tabular-nums">
+                                <p class="font-bold text-slate-900 dark:text-white">
                                     Rp {{ number_format($product->price, 0, ',', '.') }}
-                                    <span class="text-xs text-slate-400">/ {{ $product->unit?->name }}</span>
+                                    <span class="font-normal text-slate-400">/{{ $product->unit?->name }}</span>
                                 </p>
                                 @if ($this->isAdmin)
-                                    <p class="text-[11px] text-slate-500">HPP: Rp {{ number_format((int) $product->cost_price, 0, ',', '.') }}</p>
+                                    <p class="text-[10px] text-slate-400">HPP Rp {{ number_format((int) $product->cost_price, 0, ',', '.') }}</p>
                                 @endif
                             </td>
-                            <td class="py-3 pe-3 font-semibold {{ $product->stock === 0 ? 'text-red-600' : ($product->stock <= 5 ? 'text-amber-600' : '') }}">
+                            <td class="py-3 pe-3 text-right font-mono text-sm font-extrabold tabular-nums {{ $product->stock === 0 ? 'text-red-600' : ($product->stock <= 5 ? 'text-amber-600' : 'text-slate-900 dark:text-white') }}">
                                 {{ $product->stock }}
                             </td>
                             <td class="py-3 pe-3">
@@ -854,21 +860,21 @@ new class extends Component
                                     role="switch"
                                     aria-checked="{{ $product->is_available ? 'true' : 'false' }}"
                                     wire:click="toggleAvailability({{ $product->id }})"
-                                    class="inline-flex min-h-11 items-center gap-2"
+                                    class="inline-flex min-h-9 items-center gap-2"
                                     aria-label="Ketersediaan {{ $product->name }}"
                                 >
                                     <span @class([
-                                        'relative inline-block h-6 w-11 rounded-full transition',
-                                        'bg-emerald-600' => $product->is_available,
-                                        'bg-slate-400' => ! $product->is_available,
+                                        'relative inline-block h-5 w-9 rounded-full transition',
+                                        'bg-emerald-500' => $product->is_available,
+                                        'bg-slate-300 dark:bg-slate-700' => ! $product->is_available,
                                     ])>
                                         <span @class([
-                                            'absolute top-0.5 size-5 rounded-full bg-white transition',
-                                            'left-5' => $product->is_available,
+                                            'absolute top-0.5 size-4 rounded-full bg-white shadow-2xs transition',
+                                            'left-4' => $product->is_available,
                                             'left-0.5' => ! $product->is_available,
                                         ])></span>
                                     </span>
-                                    <span class="text-xs font-semibold">
+                                    <span class="text-xs font-semibold {{ $product->is_available ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-400' }}">
                                         {{ $product->is_available ? 'Tersedia' : 'Habis' }}
                                     </span>
                                 </button>
@@ -879,22 +885,22 @@ new class extends Component
                                         <button
                                             type="button"
                                             wire:click="startAdjustment({{ $product->id }})"
-                                            class="min-h-11 rounded-lg border border-slate-300 px-3 text-xs font-medium hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+                                            class="min-h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                                         >
                                             Stok
                                         </button>
                                         <button
                                             type="button"
                                             wire:click="editProduct({{ $product->id }})"
-                                            class="min-h-11 rounded-lg border border-slate-300 px-3 text-xs font-medium hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+                                            class="min-h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                                         >
                                             Ubah
                                         </button>
                                         <button
                                             type="button"
                                             wire:click="deleteProduct({{ $product->id }})"
-                                            wire:confirm="Hapus produk {{ $product->name }}? Riwayat transaksi tetap terjaga."
-                                            class="min-h-11 rounded-lg border border-red-300 px-3 text-xs font-medium text-red-700 hover:bg-red-50 dark:border-red-800 dark:text-red-400"
+                                            wire:confirm="Hapus produk {{ $product->name }}?"
+                                            class="min-h-9 rounded-lg border border-red-200 bg-red-50/70 px-2.5 text-xs font-semibold text-red-700 hover:bg-red-100 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-400"
                                         >
                                             Hapus
                                         </button>
@@ -904,8 +910,8 @@ new class extends Component
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="{{ $this->isAdmin ? 7 : 6 }}" class="py-6">
-                                <x-empty-state title="Belum ada produk" description="Tambahkan produk sembako untuk mulai berjualan." />
+                            <td colspan="{{ $this->isAdmin ? 6 : 5 }}" class="py-6">
+                                <x-empty-state title="Belum ada produk" description="Klik + Produk untuk mulai mengisi katalog." />
                             </td>
                         </tr>
                     @endforelse

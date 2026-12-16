@@ -5,17 +5,14 @@
  * KOMPONEN LIVEWIRE: PENGADUAN PELANGGAN (`ordering::customer-complaints`)
  * ============================================================================
  * Fungsi:
- *   Antarmuka layanan purnajual khusus anggota/pelanggan:
- *   1. Form kirim pengaduan baru (pilih unit koperasi atau tautkan langsung ke
- *      nomor pesanan pelanggan, pilih kategori, tulis subjek & deskripsi, serta
- *      unggah foto bukti opsional maks. 3 MB yang otomatis dikompresi ke WebP).
- *   2. Daftar riwayat tiket pengaduan milik pelanggan beserta status terbaru,
- *      pratinjau lampiran, dan tanggapan resmi dari Admin Koperasi.
+ *   Antarmuka minimalis layanan purnajual anggota/pelanggan:
+ *   1. Form kirim pengaduan bersifat collapsible (`showForm`) — otomatis terbuka
+ *      jika dibuka dari detail pesanan (`?order=ORD-...`) atau lewat tombol `+ Aduan`.
+ *   2. Daftar riwayat tiket milik pelanggan beserta status, foto bukti WebP,
+ *      dan tanggapan resmi Admin Koperasi.
  *
  * Korelasi:
- *   - Layanan domain : `App\Modules\Ordering\Services\CustomerComplaintService`
- *   - Tautan masuk   : Mendukung query `?order=ORD-...` dari halaman detail pesanan
- *                      (`ordering::customer-order-detail`) untuk pra-pilih pesanan.
+ *   - Layanan domain : `App\Modules\Ordering\Services\CustomerComplaintService`.
  *   - Isolasi data   : Seluruh kueri difilter ketat berdasarkan `customer_id`.
  * ============================================================================
  */
@@ -40,6 +37,8 @@ new class extends Component
 {
     use WithFileUploads, WithPagination;
 
+    public bool $showForm = false;
+
     public string $koperasiId = '';
 
     public string $orderId = '';
@@ -56,8 +55,7 @@ new class extends Component
     public string $statusFilter = '';
 
     /**
-     * Jika pelanggan datang dari halaman detail pesanan (`?order=ORD-...`),
-     * otomatis pilih pesanan dan unit koperasi terkait.
+     * Jika datang dari detail pesanan (`?order=ORD-...`), buka formulir dan pra-pilih pesanan terkait.
      */
     public function mount(string $initialOrderNumber = ''): void
     {
@@ -72,6 +70,7 @@ new class extends Component
                 ->first();
 
             if ($order instanceof Order) {
+                $this->showForm = true;
                 $this->orderId = (string) $order->id;
                 $this->koperasiId = (string) $order->koperasi_id;
             }
@@ -91,9 +90,6 @@ new class extends Component
         );
     }
 
-    /**
-     * Saat pelanggan memilih pesanan tertentu, otomatis sinkronkan unit koperasi tujuan.
-     */
     public function updatedOrderId(string $value): void
     {
         if ($value === '') {
@@ -118,11 +114,7 @@ new class extends Component
         $this->resetPage();
     }
 
-    /**
-     * Daftar unit koperasi aktif untuk pilihan pengaduan layanan umum.
-     *
-     * @return Collection<int, Koperasi>
-     */
+    /** @return Collection<int, Koperasi> */
     #[Computed]
     public function koperasis(): Collection
     {
@@ -132,11 +124,7 @@ new class extends Component
             ->get(['id', 'name']);
     }
 
-    /**
-     * Daftar 20 pesanan terbaru milik pelanggan (untuk ditautkan ke pengaduan secara opsional).
-     *
-     * @return Collection<int, Order>
-     */
+    /** @return Collection<int, Order> */
     #[Computed]
     public function customerOrders(): Collection
     {
@@ -152,11 +140,7 @@ new class extends Component
             ->get(['id', 'koperasi_id', 'order_number', 'status', 'created_at']);
     }
 
-    /**
-     * Daftar riwayat pengaduan milik pelanggan saat ini beserta tanggapan Admin Koperasi.
-     *
-     * @return LengthAwarePaginator<int, Complaint>
-     */
+    /** @return LengthAwarePaginator<int, Complaint> */
     #[Computed]
     public function complaints(): LengthAwarePaginator
     {
@@ -178,9 +162,6 @@ new class extends Component
             ->paginate(10);
     }
 
-    /**
-     * Memvalidasi formulir dan mengirim pengaduan baru melalui `CustomerComplaintService`.
-     */
     public function submitComplaint(CustomerComplaintService $service): void
     {
         $this->resetErrorBag('complaint');
@@ -219,9 +200,10 @@ new class extends Component
 
             $this->reset(['orderId', 'subject', 'description', 'attachment']);
             $this->category = 'product_quality';
+            $this->showForm = false;
             unset($this->complaints);
             $this->resetPage();
-            session()->flash('status', 'Pengaduan Anda berhasil dikirim. Tanggapan Admin Koperasi akan diinformasikan melalui surel dan halaman ini.');
+            session()->flash('status', 'Pengaduan berhasil dikirim.');
         } catch (OrderingException $e) {
             $this->addError('complaint', $e->getMessage());
         }
@@ -235,148 +217,158 @@ new class extends Component
 @endphp
 
 <div class="space-y-6">
-    <div>
-        <h1 class="text-2xl font-extrabold text-slate-900 dark:text-white">Pengaduan &amp; Layanan Pelanggan</h1>
-        <p class="mt-0.5 text-sm text-slate-500">Sampaikan kendala produk, pelayanan loket, atau pembayaran QRIS kepada Admin Koperasi terkait.</p>
+    {{-- Header Ringkas & Tombol Buat Aduan --}}
+    <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+            <h1 class="text-xl font-extrabold tracking-tight text-slate-900 sm:text-2xl dark:text-white">Pengaduan</h1>
+            <p class="mt-0.5 text-xs text-slate-500">Riwayat tiket &amp; tanggapan koperasi</p>
+        </div>
+
+        <x-button type="button" :variant="$showForm ? 'secondary' : 'primary'" wire:click="$toggle('showForm')">
+            {{ $showForm ? 'Tutup Form' : '+ Buat Pengaduan' }}
+        </x-button>
     </div>
 
     @if (session('status'))
-        <div class="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300">
-            {{ session('status') }}
+        <div class="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300">
+            <span class="size-2 shrink-0 rounded-full bg-emerald-500"></span>
+            <span>{{ session('status') }}</span>
         </div>
     @endif
 
     @error('complaint')
-        <div class="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-800 dark:border-red-800 dark:bg-red-950/40 dark:text-red-300" role="alert">
+        <div class="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300" role="alert">
             {{ $message }}
         </div>
     @enderror
 
-    {{-- Form Pengajuan Pengaduan Baru --}}
-    <section class="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 dark:border-slate-800 dark:bg-slate-900">
-        <h2 class="text-base font-bold text-slate-900 dark:text-white">Buat Tiket Pengaduan Baru</h2>
-        <p class="mt-0.5 text-xs text-slate-500">Anda dapat menautkan pengaduan ke nomor pesanan tertentu agar Admin Koperasi lebih cepat memeriksa riwayat transaksi.</p>
+    {{-- Form Pengaduan Baru (Collapsible) --}}
+    @if ($showForm)
+        <section class="rounded-2xl border border-brand-200 bg-white p-5 shadow-xs sm:p-6 dark:border-brand-800/60 dark:bg-slate-900">
+            <h2 class="text-sm font-bold text-slate-900 dark:text-white">Tiket Pengaduan Baru</h2>
 
-        <form wire:submit="submitComplaint" class="mt-5 space-y-4">
-            <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
-                <div>
-                    <label for="orderId" class="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-200">
-                        Tautkan ke Pesanan (Opsional)
-                    </label>
-                    <select
-                        id="orderId"
-                        wire:model.live="orderId"
-                        class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm focus:border-slate-900 focus:outline-none dark:border-slate-700 dark:bg-slate-800"
-                    >
-                        <option value="">— Pengaduan Umum (Tidak Terikat Pesanan) —</option>
-                        @foreach ($this->customerOrders as $order)
-                            <option value="{{ $order->id }}">
-                                {{ $order->order_number }} — {{ $order->koperasi?->name }} ({{ strtoupper((string) $order->status) }})
-                            </option>
-                        @endforeach
-                    </select>
-                    @error('orderId') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+            <form wire:submit="submitComplaint" class="mt-4 space-y-4">
+                <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+                    <div class="flex flex-col gap-1.5">
+                        <label for="orderId" class="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                            Pesanan Terkait (Opsional)
+                        </label>
+                        <select
+                            id="orderId"
+                            wire:model.live="orderId"
+                            class="min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3.5 text-sm focus:border-brand-700 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+                        >
+                            <option value="">— Pengaduan Umum —</option>
+                            @foreach ($this->customerOrders as $order)
+                                <option value="{{ $order->id }}">
+                                    {{ $order->order_number }} · {{ $order->koperasi?->name }}
+                                </option>
+                            @endforeach
+                        </select>
+                        @error('orderId') <p class="text-xs text-red-600">{{ $message }}</p> @enderror
+                    </div>
+
+                    <div class="flex flex-col gap-1.5">
+                        <label for="koperasiId" class="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                            Unit Koperasi
+                        </label>
+                        <select
+                            id="koperasiId"
+                            wire:model="koperasiId"
+                            @disabled($orderId !== '')
+                            class="min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3.5 text-sm focus:border-brand-700 focus:outline-none disabled:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:disabled:bg-slate-800/60"
+                        >
+                            <option value="">Pilih koperasi…</option>
+                            @foreach ($this->koperasis as $kop)
+                                <option value="{{ $kop->id }}">{{ $kop->name }}</option>
+                            @endforeach
+                        </select>
+                        @error('koperasiId') <p class="text-xs text-red-600">{{ $message }}</p> @enderror
+                    </div>
                 </div>
 
-                <div>
-                    <label for="koperasiId" class="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-200">
-                        Unit Koperasi Tujuan
-                    </label>
-                    <select
-                        id="koperasiId"
-                        wire:model="koperasiId"
-                        @disabled($orderId !== '')
-                        class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm focus:border-slate-900 focus:outline-none disabled:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:disabled:bg-slate-800/60"
-                    >
-                        <option value="">Pilih Unit Koperasi…</option>
-                        @foreach ($this->koperasis as $kop)
-                            <option value="{{ $kop->id }}">{{ $kop->name }}</option>
-                        @endforeach
-                    </select>
-                    @error('koperasiId') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
-                </div>
-            </div>
+                <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
+                    <div class="flex flex-col gap-1.5">
+                        <label for="category" class="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                            Kategori
+                        </label>
+                        <select
+                            id="category"
+                            wire:model="category"
+                            class="min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3.5 text-sm focus:border-brand-700 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+                        >
+                            @foreach ($categoryLabels as $key => $label)
+                                <option value="{{ $key }}">{{ $label }}</option>
+                            @endforeach
+                        </select>
+                        @error('category') <p class="text-xs text-red-600">{{ $message }}</p> @enderror
+                    </div>
 
-            <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
-                <div>
-                    <label for="category" class="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-200">
-                        Kategori Pengaduan
-                    </label>
-                    <select
-                        id="category"
-                        wire:model="category"
-                        class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm focus:border-slate-900 focus:outline-none dark:border-slate-700 dark:bg-slate-800"
-                    >
-                        @foreach ($categoryLabels as $key => $label)
-                            <option value="{{ $key }}">{{ $label }}</option>
-                        @endforeach
-                    </select>
-                    @error('category') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                    <div class="md:col-span-2">
+                        <x-input
+                            name="subject"
+                            label="Subjek"
+                            wire:model="subject"
+                            placeholder="Kemasan produk bocor saat diterima"
+                            required
+                        />
+                        @error('subject') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                    </div>
                 </div>
 
-                <div class="md:col-span-2">
-                    <x-input
-                        name="subject"
-                        label="Subjek Singkat Pengaduan"
-                        wire:model="subject"
-                        placeholder="Mis. Kemasan minyak goreng bocor saat diterima"
+                <div class="flex flex-col gap-1.5">
+                    <label for="description" class="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                        Uraian
+                    </label>
+                    <textarea
+                        id="description"
+                        wire:model="description"
+                        rows="3"
+                        placeholder="Jelaskan kendala secara singkat dan jelas…"
                         required
-                    />
-                    @error('subject') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                        class="w-full rounded-xl border border-slate-200 bg-white p-3.5 text-sm focus:border-brand-700 focus:outline-none focus:ring-2 focus:ring-brand-900/10 dark:border-slate-700 dark:bg-slate-900"
+                    ></textarea>
+                    @error('description') <p class="text-xs text-red-600">{{ $message }}</p> @enderror
                 </div>
-            </div>
 
-            <div>
-                <label for="description" class="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-200">
-                    Uraian Lengkap Kejadian
-                </label>
-                <textarea
-                    id="description"
-                    wire:model="description"
-                    rows="4"
-                    placeholder="Jelaskan kronologi, nama produk, atau detail kendala yang Anda alami…"
-                    required
-                    class="w-full rounded-lg border border-slate-300 bg-white p-3 text-sm focus:border-slate-900 focus:outline-none dark:border-slate-700 dark:bg-slate-800"
-                ></textarea>
-                @error('description') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
-            </div>
+                <div class="flex flex-col gap-1.5">
+                    <label for="attachment" class="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                        Foto Bukti (Opsional, maks. 3 MB)
+                    </label>
+                    <input
+                        id="attachment"
+                        type="file"
+                        wire:model="attachment"
+                        accept="image/jpeg,image/png,image/webp"
+                        class="block w-full rounded-xl border border-slate-200 bg-canvas p-2 text-xs text-slate-600 file:me-3 file:rounded-lg file:border-0 file:bg-brand-900 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                    />
+                    @error('attachment') <p class="text-xs text-red-600">{{ $message }}</p> @enderror
+                </div>
 
-            <div>
-                <label for="attachment" class="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-200">
-                    Foto Bukti Lampiran (Opsional — JPG/PNG/WebP, maks. 3 MB)
-                </label>
-                <input
-                    id="attachment"
-                    type="file"
-                    wire:model="attachment"
-                    accept="image/jpeg,image/png,image/webp"
-                    class="block w-full rounded-lg border border-slate-300 bg-white p-2 text-xs text-slate-600 file:me-3 file:rounded-md file:border-0 file:bg-slate-900 file:px-3 file:py-2 file:text-xs file:font-semibold file:text-white dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:file:bg-white dark:file:text-slate-900"
-                />
-                @error('attachment') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
-            </div>
+                <div class="flex justify-end gap-2">
+                    <x-button type="button" variant="secondary" wire:click="$set('showForm', false)">Batal</x-button>
+                    <x-button type="submit" wire:loading.attr="disabled" wire:target="submitComplaint,attachment">
+                        <span wire:loading.remove wire:target="submitComplaint">Kirim Pengaduan</span>
+                        <span wire:loading wire:target="submitComplaint">Mengirim…</span>
+                    </x-button>
+                </div>
+            </form>
+        </section>
+    @endif
 
-            <div class="flex justify-end">
-                <x-button type="submit" wire:loading.attr="disabled" wire:target="submitComplaint,attachment">
-                    <span wire:loading.remove wire:target="submitComplaint">Kirim Pengaduan</span>
-                    <span wire:loading wire:target="submitComplaint">Mengirim Pengaduan…</span>
-                </x-button>
-            </div>
-        </form>
-    </section>
-
-    {{-- Daftar Riwayat Pengaduan & Tanggapan Admin Koperasi --}}
+    {{-- Filter Status & Riwayat Pengaduan --}}
     <section class="space-y-4">
-        <div class="flex flex-wrap items-center justify-between gap-3">
-            <h2 class="text-lg font-bold text-slate-900 dark:text-white">Riwayat Pengaduan Saya</h2>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="text-sm font-bold text-slate-900 dark:text-white">Riwayat Tiket</h2>
 
             <select
                 wire:model.live="statusFilter"
-                class="min-h-11 rounded-lg border border-slate-300 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-800"
+                class="min-h-10 rounded-xl border border-slate-200 bg-white px-3.5 text-xs font-medium shadow-2xs dark:border-slate-700 dark:bg-slate-900"
             >
-                <option value="">Semua Status Tiket</option>
-                <option value="open">Terbuka (Menunggu)</option>
-                <option value="processing">Sedang Ditindaklanjuti</option>
-                <option value="resolved">Terselesaikan</option>
+                <option value="">Semua Status</option>
+                <option value="open">Menunggu</option>
+                <option value="processing">Diproses</option>
+                <option value="resolved">Selesai</option>
                 <option value="rejected">Ditolak</option>
             </select>
         </div>
@@ -385,10 +377,10 @@ new class extends Component
             @forelse ($this->complaints as $complaint)
                 @php
                     [$badgeStatus, $statusText] = match ($complaint->status) {
-                        'open' => ['pending', 'MENUNGGU'],
-                        'processing' => ['pending', 'DITINDAKLANJUTI'],
-                        'resolved' => ['active', 'SELESAI'],
-                        'rejected' => ['inactive', 'DITOLAK'],
+                        'open' => ['pending', 'Menunggu'],
+                        'processing' => ['pending', 'Diproses'],
+                        'resolved' => ['active', 'Selesai'],
+                        'rejected' => ['inactive', 'Ditolak'],
                         default => ['default', strtoupper((string) $complaint->status)],
                     };
                     $attachmentUrl = $complaint->attachment_path
@@ -396,46 +388,43 @@ new class extends Component
                         : null;
                 @endphp
 
-                <article wire:key="cust-comp-{{ $complaint->id }}" class="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-                    <div class="flex flex-wrap items-start justify-between gap-2">
-                        <div>
-                            <div class="flex flex-wrap items-center gap-2">
-                                <span class="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                                    {{ $categoryLabels[$complaint->category] ?? $complaint->category }}
-                                </span>
-                                <x-status-badge :status="$badgeStatus">{{ $statusText }}</x-status-badge>
-                                @if ($complaint->order)
-                                    <a
-                                        href="{{ route('customer.orders.show', ['orderNumber' => $complaint->order->order_number]) }}"
-                                        class="font-mono text-xs font-semibold text-slate-600 underline hover:text-slate-900 dark:text-slate-400"
-                                    >
-                                        {{ $complaint->order->order_number }}
-                                    </a>
-                                @endif
-                            </div>
-
-                            <h3 class="mt-2 text-base font-bold text-slate-900 dark:text-white">{{ $complaint->subject }}</h3>
-                            <p class="mt-0.5 text-xs text-slate-500">
-                                {{ $complaint->koperasi?->name }} ·
-                                {{ optional($complaint->created_at)?->setTimezone($tz)->format('d M Y, H:i') }} WIB
-                            </p>
-                        </div>
+                <article wire:key="cust-comp-{{ $complaint->id }}" class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <x-status-badge :status="$badgeStatus">{{ $statusText }}</x-status-badge>
+                        <span class="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                            {{ $categoryLabels[$complaint->category] ?? $complaint->category }}
+                        </span>
+                        @if ($complaint->order)
+                            <a
+                                href="{{ route('customer.orders.show', ['orderNumber' => $complaint->order->order_number]) }}"
+                                class="font-mono text-xs font-semibold text-brand-800 hover:underline dark:text-brand-400"
+                            >
+                                {{ $complaint->order->order_number }}
+                            </a>
+                        @endif
                     </div>
+
+                    <h3 class="mt-2 text-sm font-bold text-slate-900 dark:text-white">{{ $complaint->subject }}</h3>
+                    <p class="mt-0.5 text-xs text-slate-400">
+                        {{ $complaint->koperasi?->name }} ·
+                        <span class="font-mono">{{ optional($complaint->created_at)?->setTimezone($tz)->format('d M Y, H:i') }} WIB</span>
+                    </p>
 
                     <p class="mt-3 whitespace-pre-line text-sm text-slate-700 dark:text-slate-300">{{ $complaint->description }}</p>
 
                     @if ($attachmentUrl)
                         <div class="mt-3">
-                            <a href="{{ $attachmentUrl }}" target="_blank" class="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 underline hover:text-slate-900 dark:text-slate-300">
-                                Lihat Foto Bukti Lampiran ↗
+                            <a href="{{ $attachmentUrl }}" target="_blank" class="inline-flex items-center gap-2.5 rounded-xl border border-slate-200 bg-canvas p-1.5 pe-3 text-xs font-semibold text-brand-800 hover:border-brand-400 dark:border-slate-700 dark:bg-slate-800 dark:text-brand-400">
+                                <img src="{{ $attachmentUrl }}" alt="Bukti" loading="lazy" class="size-10 rounded-lg object-cover" />
+                                <span>Lihat Foto Bukti ↗</span>
                             </a>
                         </div>
                     @endif
 
                     @if ($complaint->admin_response)
-                        <div class="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-4 dark:border-emerald-800 dark:bg-emerald-950/30">
-                            <p class="text-xs font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
-                                Tanggapan Resmi Admin {{ $complaint->koperasi?->name }}
+                        <div class="mt-4 rounded-xl border border-emerald-200/80 bg-emerald-50/70 p-3.5 dark:border-emerald-900/60 dark:bg-emerald-950/30">
+                            <p class="text-[11px] font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
+                                Tanggapan {{ $complaint->koperasi?->name }}
                             </p>
                             <p class="mt-1 whitespace-pre-line text-sm text-emerald-900 dark:text-emerald-200">
                                 {{ $complaint->admin_response }}
@@ -444,12 +433,7 @@ new class extends Component
                     @endif
                 </article>
             @empty
-                <div class="rounded-2xl border border-slate-200 bg-white p-8 dark:border-slate-800 dark:bg-slate-900">
-                    <x-empty-state
-                        title="Belum ada pengaduan"
-                        description="Anda belum pernah mengajukan tiket pengaduan yang sesuai dengan filter saat ini."
-                    />
-                </div>
+                <x-empty-state title="Belum ada pengaduan" description="Klik + Buat Pengaduan jika mengalami kendala pesanan atau layanan." />
             @endforelse
         </div>
 

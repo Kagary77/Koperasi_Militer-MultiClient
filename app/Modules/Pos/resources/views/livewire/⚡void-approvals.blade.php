@@ -5,19 +5,15 @@
  * KOMPONEN LIVEWIRE: PERSETUJUAN VOID & SOP REFUND POS (`pos::void-approvals`)
  * ============================================================================
  * Fungsi:
- *   Antarmuka khusus Admin Koperasi untuk meninjau kontrol ganda pembatalan POS:
- *   1. Daftar `void_requested`: menampilkan invoice, kasir, metode pembayaran,
- *      alasan pengajuan void dari kasir (dimuat 1 kueri terbatch dari `audit_logs`
- *      tanpa N+1), rincian item, serta aksi Setujui Void (kembalikan stok) atau Tolak.
- *   2. Daftar `voided`: menampilkan transaksi yang sudah dibatalkan/void dan
- *      menunggu pencatatan penyelesaian **SOP Refund Luar Sistem (1x24 jam)**
+ *   Antarmuka minimalis khusus Admin Koperasi untuk kontrol ganda pembatalan POS:
+ *   1. Daftar `void_requested`: invoice, kasir, alasan pengajuan kasir (1 query
+ *      terbatch dari `audit_logs` bebas N+1), item, dan aksi Setujui/Tolak.
+ *   2. Daftar `voided`: pencatatan penyelesaian SOP Refund Luar Sistem 1x24 jam
  *      menuju status akhir `refunded`.
  *
  * Korelasi:
  *   - Layanan domain : `App\Modules\Pos\Services\PosVoidService`.
  *   - Tabel DB       : `sales`, `sale_items`, `audit_logs`.
- *   - Keamanan       : Otorisasi ulang Admin Koperasi aktif + pemulihan
- *                      `KoperasiContext` di `booted()` setiap siklus Livewire.
  * ============================================================================
  */
 
@@ -62,11 +58,7 @@ new class extends Component
         app(KoperasiContext::class)->set(Koperasi::query()->findOrFail($this->koperasiId));
     }
 
-    /**
-     * Transaksi POS yang sedang menunggu keputusan Admin (`void_requested`).
-     *
-     * @return Collection<int, Sale>
-     */
+    /** @return Collection<int, Sale> */
     #[Computed]
     public function pendingVoids(): Collection
     {
@@ -106,11 +98,7 @@ new class extends Component
             ->all();
     }
 
-    /**
-     * Transaksi berstatus `voided` yang menunggu pencatatan penyelesaian refund manual.
-     *
-     * @return Collection<int, Sale>
-     */
+    /** @return Collection<int, Sale> */
     #[Computed]
     public function voidedSales(): Collection
     {
@@ -122,9 +110,6 @@ new class extends Component
             ->get();
     }
 
-    /**
-     * Menyetujui pengajuan void dan mengembalikan stok produk secara atomik.
-     */
     public function approve(int $saleId): void
     {
         $this->resetErrorBag('voidReview');
@@ -136,15 +121,12 @@ new class extends Component
         try {
             app(PosVoidService::class)->approveVoid($koperasi, $sale, $admin, $this->notes[$saleId] ?? '');
             unset($this->notes[$saleId], $this->pendingVoids, $this->voidRequestReasons, $this->voidedSales);
-            session()->flash('status', "Void {$sale->invoice_number} disetujui dan stok telah dikembalikan.");
+            session()->flash('status', "Void {$sale->invoice_number} disetujui dan stok dikembalikan.");
         } catch (PosException $e) {
             $this->addError('voidReview', $e->getMessage());
         }
     }
 
-    /**
-     * Menolak pengajuan void dan mengembalikan status transaksi menjadi lunas (`paid`).
-     */
     public function reject(int $saleId): void
     {
         $this->resetErrorBag('voidReview');
@@ -156,15 +138,12 @@ new class extends Component
         try {
             app(PosVoidService::class)->rejectVoid($koperasi, $sale, $admin, $this->notes[$saleId] ?? '');
             unset($this->notes[$saleId], $this->pendingVoids, $this->voidRequestReasons);
-            session()->flash('status', "Void {$sale->invoice_number} ditolak; transaksi kembali berstatus lunas.");
+            session()->flash('status', "Void {$sale->invoice_number} ditolak.");
         } catch (PosException $e) {
             $this->addError('voidReview', $e->getMessage());
         }
     }
 
-    /**
-     * Mencatat penyelesaian SOP Refund Luar Sistem (`voided -> refunded`).
-     */
     public function markRefunded(int $saleId): void
     {
         $this->resetErrorBag('voidReview');
@@ -176,7 +155,7 @@ new class extends Component
         try {
             app(PosVoidService::class)->markRefunded($koperasi, $sale, $admin, $this->notes[$saleId] ?? '');
             unset($this->notes[$saleId], $this->voidedSales);
-            session()->flash('status', "Transaksi {$sale->invoice_number} ditandai refunded (pengembalian dana manual selesai).");
+            session()->flash('status', "Transaksi {$sale->invoice_number} ditandai refunded.");
         } catch (PosException $e) {
             $this->addError('voidReview', $e->getMessage());
         }
@@ -190,53 +169,62 @@ new class extends Component
 
 <div class="space-y-6">
     @if (session('status'))
-        <div class="rounded-lg bg-emerald-100 px-4 py-3 text-sm font-medium text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300">
-            {{ session('status') }}
+        <div class="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300">
+            <span class="size-2 shrink-0 rounded-full bg-emerald-500"></span>
+            <span>{{ session('status') }}</span>
         </div>
     @endif
 
     @error('voidReview')
-        <div class="rounded-lg bg-red-100 px-4 py-3 text-sm font-medium text-red-800 dark:bg-red-900/40 dark:text-red-300" role="alert">
+        <div class="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300" role="alert">
             {{ $message }}
         </div>
     @enderror
 
-    {{-- Bagian 1: Antrean Pengajuan Void dari Kasir (`void_requested`) --}}
-    <section class="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-        <h2 class="text-base font-bold">Menunggu Persetujuan Void ({{ $this->pendingVoids->count() }})</h2>
+    {{-- Bagian 1: Menunggu Keputusan Void --}}
+    <section class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+        <div class="flex items-center justify-between gap-2">
+            <h2 class="text-sm font-bold text-slate-900 dark:text-white">Menunggu Persetujuan</h2>
+            <span class="rounded-full bg-red-50 px-2.5 py-0.5 text-[11px] font-bold text-red-700 tabular-nums dark:bg-red-950/50 dark:text-red-300">
+                {{ $this->pendingVoids->count() }}
+            </span>
+        </div>
 
         <div class="mt-4 space-y-4">
             @forelse ($this->pendingVoids as $sale)
                 @php($requestReason = $this->voidRequestReasons[$sale->id] ?? '')
-                <article wire:key="pending-void-{{ $sale->id }}" class="rounded-xl border border-slate-200 p-4 dark:border-slate-800">
+                <article wire:key="pending-void-{{ $sale->id }}" class="rounded-xl border border-slate-200/80 bg-canvas/60 p-4 dark:border-slate-800 dark:bg-slate-950/50">
                     <div class="flex flex-wrap items-baseline justify-between gap-2">
                         <div>
-                            <p class="font-mono text-sm font-bold">{{ $sale->invoice_number }}</p>
-                            <p class="text-xs text-slate-500">
-                                Kasir: {{ $sale->user?->name ?? '-' }} ·
-                                Metode: {{ strtoupper((string) $sale->payment_method) }} ·
-                                {{ optional($sale->created_at)?->setTimezone($tz)->format('d M Y H:i') }} WIB
+                            <p class="font-mono text-sm font-bold text-slate-900 dark:text-white">{{ $sale->invoice_number }}</p>
+                            <p class="mt-0.5 text-xs text-slate-500">
+                                {{ $sale->user?->name ?? '-' }} · {{ strtoupper((string) $sale->payment_method) }} · {{ optional($sale->created_at)?->setTimezone($tz)->format('d/m H:i') }} WIB
                             </p>
                         </div>
-                        <p class="text-lg font-extrabold">Rp {{ number_format((int) $sale->total_amount, 0, ',', '.') }}</p>
+                        <p class="text-base font-extrabold text-slate-900 tabular-nums dark:text-white">
+                            Rp {{ number_format((int) $sale->total_amount, 0, ',', '.') }}
+                        </p>
                     </div>
 
                     @if ($requestReason !== '')
-                        <div class="mt-2.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
-                            <strong>Alasan Kasir:</strong> {{ $requestReason }}
+                        <div class="mt-3 rounded-lg border border-amber-200 bg-amber-50/80 px-3 py-2 text-xs text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200">
+                            <strong>Alasan:</strong> {{ $requestReason }}
                         </div>
                     @endif
 
-                    <ul class="mt-2.5 space-y-1 text-sm text-slate-600 dark:text-slate-300">
+                    <ul class="mt-3 space-y-1 border-t border-slate-200/70 pt-2.5 text-xs text-slate-600 dark:border-slate-800 dark:text-slate-300">
                         @foreach ($sale->items as $item)
-                            <li>{{ (int) $item->quantity }}× {{ $item->product_name }} — Rp {{ number_format((int) $item->subtotal, 0, ',', '.') }}</li>
+                            <li class="flex justify-between gap-3">
+                                <span>{{ (int) $item->quantity }}× {{ $item->product_name }}</span>
+                                <span class="font-semibold tabular-nums">Rp {{ number_format((int) $item->subtotal, 0, ',', '.') }}</span>
+                            </li>
                         @endforeach
                     </ul>
 
                     <div class="mt-3">
                         <x-input
                             name="note-{{ $sale->id }}"
-                            label="Catatan Persetujuan / Alasan Penolakan (wajib jika menolak)"
+                            label="Catatan Admin (wajib jika menolak)"
                             wire:model="notes.{{ $sale->id }}"
                         />
                     </div>
@@ -246,54 +234,59 @@ new class extends Component
                             type="button"
                             variant="danger"
                             wire:click="approve({{ $sale->id }})"
-                            wire:confirm="Setujui void untuk {{ $sale->invoice_number }} dan kembalikan stok produk ke inventaris?"
+                            wire:confirm="Setujui void {{ $sale->invoice_number }} dan kembalikan stok?"
                         >
-                            Setujui Void &amp; Kembalikan Stok
+                            Setujui &amp; Kembalikan Stok
                         </x-button>
                         <x-button type="button" variant="secondary" wire:click="reject({{ $sale->id }})">
-                            Tolak Void
+                            Tolak
                         </x-button>
                     </div>
                 </article>
             @empty
-                <x-empty-state title="Tidak ada pengajuan void" description="Pengajuan void dari kasir akan muncul di sini untuk ditinjau Admin Koperasi." />
+                <x-empty-state title="Tidak ada pengajuan void" />
             @endforelse
         </div>
     </section>
 
-    {{-- Bagian 2: Void Disetujui — Menunggu Pencatatan SOP Refund Luar Sistem (`voided -> refunded`) --}}
-    <section class="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-        <h2 class="text-base font-bold">Void Disetujui — Menunggu Pencatatan Refund Luar Sistem ({{ $this->voidedSales->count() }})</h2>
-        <p class="mt-0.5 text-xs text-slate-500">Setelah dana dikembalikan secara tunai/transfer manual sesuai SOP 1×24 jam, catat buktinya di bawah ini.</p>
+    {{-- Bagian 2: Menunggu Pencatatan SOP Refund Luar Sistem --}}
+    <section class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+        <div class="flex items-center justify-between gap-2">
+            <div>
+                <h2 class="text-sm font-bold text-slate-900 dark:text-white">Menunggu Refund Manual</h2>
+                <p class="text-[11px] text-slate-400">SOP Refund Luar Sistem 1×24 jam</p>
+            </div>
+            <span class="text-xs text-slate-400 tabular-nums">{{ $this->voidedSales->count() }}</span>
+        </div>
 
-        <div class="mt-4 space-y-4">
+        <div class="mt-4 space-y-3">
             @forelse ($this->voidedSales as $sale)
-                <article wire:key="voided-{{ $sale->id }}" class="rounded-xl border border-slate-200 p-4 dark:border-slate-800">
+                <article wire:key="voided-{{ $sale->id }}" class="rounded-xl border border-slate-200/80 bg-canvas/60 p-4 dark:border-slate-800 dark:bg-slate-950/50">
                     <div class="flex flex-wrap items-baseline justify-between gap-2">
                         <div>
-                            <p class="font-mono text-sm font-bold">{{ $sale->invoice_number }}</p>
+                            <p class="font-mono text-sm font-bold text-slate-900 dark:text-white">{{ $sale->invoice_number }}</p>
                             <p class="text-xs text-slate-500">
-                                Kasir: {{ $sale->user?->name ?? '-' }} ·
-                                Metode Asal: {{ strtoupper((string) $sale->payment_method) }} ·
-                                {{ optional($sale->updated_at)?->setTimezone($tz)->format('d M Y H:i') }} WIB
+                                {{ $sale->user?->name ?? '-' }} · {{ strtoupper((string) $sale->payment_method) }} · {{ optional($sale->updated_at)?->setTimezone($tz)->format('d/m H:i') }} WIB
                             </p>
                         </div>
-                        <p class="font-bold">Rp {{ number_format((int) $sale->total_amount, 0, ',', '.') }}</p>
+                        <p class="font-extrabold text-slate-900 tabular-nums dark:text-white">
+                            Rp {{ number_format((int) $sale->total_amount, 0, ',', '.') }}
+                        </p>
                     </div>
                     <div class="mt-3 flex flex-wrap items-end gap-2">
                         <div class="min-w-[16rem] flex-1">
                             <x-input
                                 name="refund-{{ $sale->id }}"
-                                label="Catatan Bukti Refund Manual (wajib)"
+                                label="Bukti Refund Manual"
                                 wire:model="notes.{{ $sale->id }}"
-                                placeholder="Mis. Tunai/transfer dikembalikan ke pembeli sesuai SOP 1x24 jam"
+                                placeholder="Tunai/transfer dikembalikan…"
                             />
                         </div>
-                        <x-button type="button" wire:click="markRefunded({{ $sale->id }})">Tandai Refund Selesai</x-button>
+                        <x-button type="button" wire:click="markRefunded({{ $sale->id }})">Tandai Selesai</x-button>
                     </div>
                 </article>
             @empty
-                <p class="text-sm text-slate-400">Tidak ada transaksi voided yang menunggu pencatatan refund.</p>
+                <p class="py-6 text-center text-xs text-slate-400">Tidak ada transaksi menunggu refund.</p>
             @endforelse
         </div>
     </section>
